@@ -23,6 +23,8 @@ portable-libs/
 portable.args.txt
 
 # ---- 本机环境 / 信任库（机器特定，勿上传）----
+# 签名工具与私钥（内含 .pfx 私钥与打包产物，严禁上传）
+/signing/
 # 本机根证书导入的 cacerts + Gradle 发行版 zip（约 260MB）
 trust/
 # jpackage / 测试临时目录

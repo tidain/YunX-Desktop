@@ -171,6 +171,7 @@ tasks.register<JavaExec>("testInProcess") {
         "com.yunx.app.data.security.DbKeyStoreTest",
         "com.yunx.app.ui.login.XunleiVerificationPolicyTest",
         "com.yunx.app.data.network.XunleiWebCredentialTest",
+        "com.yunx.app.data.network.XunleiApiPagingTest",
         "com.yunx.app.util.LogRedactorTest",
         "com.yunx.app.ui.viewmodel.BaiduCloudDownloadHeadersTest"
     )

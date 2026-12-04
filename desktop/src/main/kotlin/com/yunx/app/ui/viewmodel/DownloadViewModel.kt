@@ -91,6 +91,13 @@ class DownloadViewModel(private val manager: DownloadManager) : ViewModel() {
         tasks.value.toList().forEach { manager.remove(it.id, deleteLocal) }
     }
 
+    /** 删除已完成的任务（可同时删除已保存到本地的文件） */
+    fun removeCompleted(deleteLocal: Boolean = false) {
+        tasks.value
+            .filter { it.status == DownloadTaskEntity.STATUS_COMPLETED }
+            .forEach { manager.remove(it.id, deleteLocal) }
+    }
+
     // ---------- 下载完成后关机 ----------
     // 放在 ViewModel 而不是下载页：切到别的 Tab 时下载页会被销毁，但 ViewModel 常驻，
     // 观察协程仍能等到「任务全部结束」再触发关机（用户正是会切走或最小化到托盘等下载）。

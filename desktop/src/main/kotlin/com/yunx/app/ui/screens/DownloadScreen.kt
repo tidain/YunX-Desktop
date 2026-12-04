@@ -130,6 +130,7 @@ fun DownloadScreen(
     var showAddDialog by remember { mutableStateOf(false) }
     var pendingDelete by remember { mutableStateOf<DownloadTaskEntity?>(null) }
     var showDeleteAllConfirm by remember { mutableStateOf(false) }
+    var showDeleteCompletedConfirm by remember { mutableStateOf(false) }
     // 文件夹组折叠状态：只记录用户收起的组，默认全部展开；切 Tab 重建后仍保留
     var collapsedGroupIds by rememberSaveable(
         stateSaver = listSaver<Set<String>, String>(
@@ -171,7 +172,7 @@ fun DownloadScreen(
                 }
             } else {
             Column(modifier = Modifier.fillMaxSize()) {
-                // 批量操作栏：全部暂停 / 全部开始 / 删除全部
+                // 批量操作栏：全部暂停 / 全部开始 / 删除已完成 / 删除全部
                 DownloadBatchBar(
                     hasActive = tasks.any {
                         it.status == DownloadTaskEntity.STATUS_DOWNLOADING ||
@@ -185,6 +186,7 @@ fun DownloadScreen(
                     onPauseAll = { viewModel.pauseAll() },
                     onResumeAll = { viewModel.resumeAll() },
                     onShutdownToggle = { viewModel.setShutdownWhenDone(it) },
+                    onDeleteCompleted = { showDeleteCompletedConfirm = true },
                     onDeleteAll = { showDeleteAllConfirm = true }
                 )
                 // 右侧常驻滚动条：任务多时可拖动定位、一眼看到当前位置，不必一直滚轮（滚轮照常可用）
@@ -375,10 +377,72 @@ fun DownloadScreen(
             }
         )
     }
+
+    // 删除已完成任务二次确认（可选同时删除本地文件）
+    if (showDeleteCompletedConfirm) {
+        var deleteCompletedLocal by remember { mutableStateOf(false) }
+        val hasCompletedFile = tasks.any {
+            it.status == DownloadTaskEntity.STATUS_COMPLETED && it.savePath.isNotBlank()
+        }
+        AlertDialog(
+            onDismissRequest = { showDeleteCompletedConfirm = false },
+            title = { Text("删除已完成任务") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "确定删除所有已完成的下载任务吗？未完成、下载中、已暂停的任务不受影响。",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    if (hasCompletedFile) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .toggleable(
+                                    value = deleteCompletedLocal,
+                                    role = Role.Checkbox,
+                                    onValueChange = { deleteCompletedLocal = it }
+                                ),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Checkbox(
+                                checked = deleteCompletedLocal,
+                                onCheckedChange = null
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "同时删除本地文件",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                        Text(
+                            text = "勾选后将一并删除已完成任务保存到本地的文件，且不可恢复。",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showDeleteCompletedConfirm = false
+                        viewModel.removeCompleted(deleteCompletedLocal)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error
+                    )
+                ) { Text("删除已完成") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDeleteCompletedConfirm = false }) { Text("取消") }
+            }
+        )
+    }
 }
 
 /**
- * 批量操作栏：全部暂停 / 全部开始 / 完成后关机 / 删除全部（Material3 紧凑按钮，无可用操作时禁用）。
+ * 批量操作栏：全部暂停 / 全部开始 / 完成后关机 / 删除已完成 / 删除全部
+ * （Material3 紧凑按钮，无可用操作时禁用）。
  *
  * 「完成后关机」是唯一的持久化开关（存设置）：开启后，待所有任务结束（无下载中/等待中，也没有
  * 被暂停的任务）时弹倒计时确认再关机，详见 DownloadViewModel 的 shutdown 段。
@@ -391,6 +455,7 @@ private fun DownloadBatchBar(
     onPauseAll: () -> Unit,
     onResumeAll: () -> Unit,
     onShutdownToggle: (Boolean) -> Unit,
+    onDeleteCompleted: () -> Unit,
     onDeleteAll: () -> Unit
 ) {
     Row(
@@ -454,6 +519,18 @@ private fun DownloadBatchBar(
                     modifier = Modifier.scale(0.72f)
                 )
             }
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        // 删除已完成：只清已完成任务的记录（可选同时删本地文件）
+        TextButton(onClick = onDeleteCompleted) {
+            Icon(
+                imageVector = Icons.Outlined.Delete,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = MaterialTheme.colorScheme.error
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Text("删除已完成", color = MaterialTheme.colorScheme.error)
         }
         Spacer(modifier = Modifier.width(8.dp))
         TextButton(onClick = onDeleteAll) {

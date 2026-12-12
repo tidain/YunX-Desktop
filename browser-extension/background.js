@@ -420,6 +420,15 @@ async function handOverToYunx(info) {
 
 // ---------------------------------------------------------------- 嗅探（响应头观察）
 
+function sizeFromContentRange(value) {
+  const match = /^bytes (\d+)-(\d+)\/(\d+)$/i.exec(value.trim());
+  if (!match) return -1;
+  const start = Number(match[1]);
+  const end = Number(match[2]);
+  const total = Number(match[3]);
+  return Number.isSafeInteger(total) && start <= end && end < total ? total : -1;
+}
+
 chrome.webRequest.onHeadersReceived.addListener(
   (details) => {
     if (details.tabId < 0) return;
@@ -428,11 +437,13 @@ chrome.webRequest.onHeadersReceived.addListener(
 
     let mime = '';
     let size = -1;
+    let contentRange = '';
     let disp = '';
     for (const h of details.responseHeaders || []) {
       const n = h.name.toLowerCase();
       if (n === 'content-type') mime = String(h.value || '').split(';')[0].trim();
       else if (n === 'content-length') { const v = parseInt(h.value, 10); if (!isNaN(v)) size = v; }
+      else if (n === 'content-range') contentRange = String(h.value || '');
       else if (n === 'content-disposition') disp = String(h.value || '');
     }
 
@@ -445,7 +456,8 @@ chrome.webRequest.onHeadersReceived.addListener(
       url: url,
       fileName: fileNameFromDisposition(disp) || fileNameFromUrl(url),
       mime: mime,
-      size: size,
+      // 206 的 Content-Length 仅为本次响应的长度，不能当作整个资源的大小。
+      size: details.statusCode === 206 ? sizeFromContentRange(contentRange) : size,
       category: categorize(mime, url),
       source: 'net',
       time: Date.now(),

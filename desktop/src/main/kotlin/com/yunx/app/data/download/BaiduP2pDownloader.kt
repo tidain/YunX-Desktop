@@ -22,6 +22,7 @@ import com.yunx.app.util.Log
 import com.yunx.app.data.network.BaiduConstants
 import com.yunx.app.data.network.BaiduDownloadCrypto
 import com.yunx.app.data.network.BaiduEncryptKey
+import com.yunx.app.data.network.BaiduP2pHostPolicy
 import com.yunx.app.data.network.BaiduP2pProto
 import com.yunx.app.data.network.BaiduP2pSpec
 import com.yunx.app.data.network.HttpClients
@@ -56,6 +57,7 @@ import java.net.InetAddress
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.URLEncoder
+import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.coroutines.coroutineContext
 import kotlin.math.min
@@ -64,6 +66,9 @@ private const val TAG = "YunX-BD-P2P"
 
 /** 慢节点冷却时间：被低速看门狗踢掉后，这段时间内不再优先选它。 */
 private const val SLOW_NODE_COOLDOWN_MS = 60_000L
+
+/** 冷却表超过该条数时就地清掉已过期的项（否则长任务会只增不删）。 */
+private const val NODE_COOLDOWN_PRUNE_THRESHOLD = 32
 
 /**
  * 百度 Seed + POP + TPDATA 下载器。
@@ -91,9 +96,21 @@ class BaiduP2pDownloader(
     private val nodeCooldownUntil = ConcurrentHashMap<String, Long>()
 
     /**
-     * 建立一次 P2P 会话：Seed query_peer -> query_pop -> 可用 POP 节点。
+     * 清掉已过期的冷却项。
      *
-     * 控制面使用官方 Seed HTTP 地址，macOS 不需要 Android 明文网络配置。
+     * 旧实现只增不删：长任务里 Seed 会不断返回新的 ip:port，表会一直变大。
+     * 超过阈值时就地清理，未过期项不动。
+     */
+    private fun pruneCooldowns(now: Long) {
+        if (nodeCooldownUntil.size < NODE_COOLDOWN_PRUNE_THRESHOLD) return
+        nodeCooldownUntil.entries.removeIf { it.value <= now }
+    }
+
+    /**
+     * 建立一次 P2P 会话：Seed query_peer -> 可用 POP 节点。
+     *
+     * 控制面只走官方 Seed 的 https 地址（明文 http 会把 fgid/uid/devuid 暴露给链路上的
+     * 中间人），非 https 或非百度域名直接拒绝，不降级成明文。
      */
     suspend fun prepare(
         spec: BaiduP2pSpec,
@@ -101,6 +118,9 @@ class BaiduP2pDownloader(
     ): BaiduP2pSession = withContext(Dispatchers.IO) {
         if (cookie.isBlank()) {
             throw IOException("P2P 缺少登录 Cookie，无法关闭上传能力")
+        }
+        if (!BaiduP2pHostPolicy.isAllowedControlEndpoint(seedEndpoint)) {
+            throw IOException("P2P 控制面必须是 https://*.baidu.com 地址，已拒绝：$seedEndpoint")
         }
         val timestamp = System.currentTimeMillis() / 1000
         val sequence = ((System.nanoTime() ushr 1) and 0x7FFFFFFFL)
@@ -217,6 +237,10 @@ class BaiduP2pDownloader(
      *
      * 每 1 MiB 才落一次盘，因此断点只可能落在完整分片边界；若进程在 write 中被杀，
      * 下次会把残缺尾块截掉，绝不会把半片密文当成有效进度。
+     *
+     * @return 整片（含续传前缀）的 SHA-256 十六进制摘要。合并阶段据此做端到端校验：
+     *         POP 的 `Content-Crc` 只覆盖 1 MiB 分片，服务端不下发时就会退化成无内容校验，
+     *         所以这里按「写入时的明文」逐片记摘要，由 [DownloadManager] 在合并时重算比对。
      */
     suspend fun downloadRange(
         spec: BaiduP2pSpec,
@@ -225,8 +249,8 @@ class BaiduP2pDownloader(
         endInclusive: Long,
         partFile: File,
         onBytes: suspend (Long) -> Unit
-    ): Unit = withContext(Dispatchers.IO) {
-        if (endInclusive < start) return@withContext
+    ): String = withContext(Dispatchers.IO) {
+        require(endInclusive >= start) { "P2P 下载区间非法（$start..$endInclusive）" }
         require(start >= 0 && endInclusive < spec.fileSize) { "P2P 下载区间超出文件大小" }
         require(start % BaiduConstants.P2P_ENCRYPT_SLICE_SIZE == 0L) {
             "P2P 分片起点必须按 ${BaiduConstants.P2P_ENCRYPT_SLICE_SIZE} 字节对齐"
@@ -238,7 +262,6 @@ class BaiduP2pDownloader(
             java.io.RandomAccessFile(partFile, "rw").use { it.setLength(expected) }
             existing = expected
         }
-        if (existing == expected) return@withContext
         // 上次可能死在 append 中途：只保留完整 1 MiB 块。
         val aligned = existing - existing % BaiduConstants.P2P_RANGE_SIZE
         if (aligned != existing) {
@@ -246,6 +269,21 @@ class BaiduP2pDownloader(
             existing = aligned
         }
         if (!partFile.exists()) partFile.createNewFile()
+        // 整片摘要：先把断点续传已有的前缀喂进去（只多读一次前缀，不额外读整个分片）
+        val digest = MessageDigest.getInstance("SHA-256")
+        if (existing > 0) {
+            partFile.inputStream().use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read <= 0) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+        }
+        if (existing == expected) {
+            return@withContext BaiduDownloadCrypto.hex(digest.digest())
+        }
         FileOutputStream(partFile, true).use { output ->
             var position = start + existing
             while (position <= endInclusive) {
@@ -260,10 +298,12 @@ class BaiduP2pDownloader(
                 }
                 output.write(plain)
                 output.flush()
+                digest.update(plain)
                 onBytes(length)
                 position += length
             }
         }
+        BaiduDownloadCrypto.hex(digest.digest())
     }
 
     private suspend fun requestRange(
@@ -278,6 +318,7 @@ class BaiduP2pDownloader(
             .filter { it.covers(offset, length) }
             .distinctBy { "${it.ip}:${it.publicPort}" }
         val now = System.currentTimeMillis()
+        pruneCooldowns(now)
         val fresh = covering.filter {
             (nodeCooldownUntil["${it.ip}:${it.publicPort}"] ?: 0L) <= now
         }
@@ -344,8 +385,10 @@ class BaiduP2pDownloader(
         offset: Long,
         length: Long
     ): ByteArray {
-        if (peer.ip.any { it.isISOControl() }) {
-            throw IOException("POP 节点地址含控制字符，已拒绝")
+        // Seed 下发的地址来自第三方节点：只接受 IP 字面量（拒绝主机名/控制字符），
+        // 建连前还会按「公网单播」再过滤一次，见 rawPost 与 BaiduP2pHostPolicy。
+        if (!BaiduP2pHostPolicy.isAllowedPeerHost(peer.ip)) {
+            throw IOException("POP 节点地址不合法，已拒绝：${peer.ip.take(64)}")
         }
         val body = BaiduP2pProto.tpdataRequest(
             fgid = spec.fgid,
@@ -539,7 +582,21 @@ class BaiduP2pDownloader(
         body: ByteArray,
         contentLength: Long
     ): RawResponse = coroutineScope {
-        val addresses = InetAddress.getAllByName(host)
+        if (!BaiduP2pHostPolicy.isAllowedPeerHost(host)) {
+            throw IOException("POP 节点地址不合法，已拒绝：${host.take(64)}")
+        }
+        if (port !in 1..65535) {
+            throw IOException("POP 节点端口不合法，已拒绝：$port")
+        }
+        // ★ SSRF / 端口探测防护：目标 host 来自 Seed 下发的第三方节点列表，直接建连
+        //   等于让对方指定连接目标。这里只保留公网单播地址；全被拒时直接失败，
+        //   绝不回落到环回/私网/链路本地（含 169.254.169.254 这类云元数据地址）。
+        val addresses = BaiduP2pHostPolicy.filterAllowed(
+            InetAddress.getAllByName(host).toList()
+        )
+        if (addresses.isEmpty()) {
+            throw IOException("POP 节点地址不在允许的公网单播范围，已拒绝：$host:$port")
+        }
         var lastError: Throwable? = null
         for (address in addresses) {
             val socket = Socket()

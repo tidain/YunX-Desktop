@@ -40,18 +40,6 @@ object BaiduConstants {
     const val UA_NETDISK =
         "netdisk;12.24.6;piano;android-android;16;JSbridge4.4.0;jointBridge;1.1.0"
 
-    /**
-     * 个人盘列表「App 通道」的 UA：版本号必须与 [APP_VERSION] 一致。
-     *
-     * 百度会交叉校验 UA 里的版本与 query 的 version——两边对不上就按「不是同一个客户端」拒绝，
-     * 所以这两个值只能成对修改。
-     */
-    const val UA_APP =
-        "netdisk;13.15.4;piano;android-android;16;JSbridge4.4.0;jointBridge;1.1.0;"
-
-    /** 个人盘列表「App 通道」的协议版本（api/list 的 version 参数） */
-    const val APP_VERSION = "13.15.4"
-
     /** 百度网盘统一 app_id */
     const val APP_ID = "250528"
 
@@ -71,21 +59,14 @@ object BaiduConstants {
     const val UA_P2SP =
         "netdisk;P2SP;3.0.20.242;netdisk;8.9.7.101;PC;PC-Windows;10.0.19045;WindowsBaiduYunGuanJia"
 
-    /** Seed 查询接口；uk 由调用方追加 */
-    const val P2P_SEED_URL = "http://nj.t.bcsp2p.baidu.com/seed"
-
     /**
-     * POP 节点查询接口。
+     * Seed 查询接口；uk 由调用方追加。
      *
-     * 抓包走的是默认 80 端口；旧常量里的 8827 作为第二候选保留，
-     * 由下载器在首个地址不可用时自动回退。
+     * ★ 必须是 https：Seed 请求携带 fgid / uid / devuid，明文 http 会被链路上的中间人读取，
+     *   也能被改成任意响应。下载器在发请求前用 [BaiduP2pHostPolicy] 再校验一次
+     *   （https + 百度域名），不匹配直接失败、不降级成明文。
      */
-    const val P2P_POP_QUERY_URL =
-        "http://nj.t.bcsp2p.baidu.com/pop/query_pop?pop_type=7&version=3.0.20.242"
-
-    /** POP 查询备用端口（部分网络只开放 8827）。 */
-    const val P2P_POP_QUERY_URL_ALT =
-        "http://nj.t.bcsp2p.baidu.com:8827/pop/query_pop?pop_type=7&version=3.0.20.242"
+    const val P2P_SEED_URL = "https://nj.t.bcsp2p.baidu.com/seed"
 
     /** P2P 内核协议版本 */
     const val P2P_SDK_VERSION = "3.0.20.242"
@@ -154,13 +135,27 @@ object BaiduConstants {
     }
 
     /**
-     * 百度个人盘登录态的最小形态：BDUSS + STOKEN。
-     * WebView 路径由 [extractCookies] 保证 STOKEN 来自 Pan 域；手动粘贴的最终有效性由服务端校验。
+     * 「有凭证」的最小判定：只要 BDUSS 就认为该记录仍然是登录态。
      *
-     * 只出现 BDUSS 是网页登录中间态（或 Passport 登录态），此时 `/api/list`、`/api/quota`
-     * 等接口会返回 errno=-6；真正是否有效仍由 `gettemplatevariable` 的 errno=0 校验。
+     * ★ 不能在这里强制 BDUSS + STOKEN：旧版本只保存了 BDUSS，加严会让这些老用户在
+     *   升级后被静默登出（评审意见）。真正是否可用由服务端 `gettemplatevariable`
+     *   的 errno=0 判定，失败时再提示重新登录。
      */
-    fun isValidCookie(cookie: String?): Boolean {
+    fun hasLoginCookie(cookie: String?): Boolean {
+        val cleaned = sanitizeCookie(cookie)
+        return cookieValue(cleaned, COOKIE_BDUSS) != null
+    }
+
+    /** 保存新登录时与 WebView 使用相同的完整性校验。已保存的账号使用 [hasLoginCookie]。 */
+    fun isValidCookie(cookie: String?): Boolean = isCompleteLoginCookie(cookie)
+
+    /**
+     * 「登录完成」的判定：BDUSS + STOKEN 齐全，用于 WebView 自动检测登录完成。
+     *
+     * Pan 域只给 BDUSS 是网页登录中间态（或 Passport 登录态），此时 `/api/list`、
+     * `/api/quota` 等接口会返回 errno=-6，不能当成登录成功。
+     */
+    fun isCompleteLoginCookie(cookie: String?): Boolean {
         val cleaned = sanitizeCookie(cookie)
         return cookieValue(cleaned, COOKIE_BDUSS) != null &&
             cookieValue(cleaned, COOKIE_STOKEN) != null

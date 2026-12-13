@@ -112,21 +112,31 @@ object DownloadSaver {
     }
 
     /** 直写完成后把 `.part` 改名为最终文件（同名自动加时间戳）；返回最终绝对路径 */
-    fun commitDirectPart(partFile: File, destDir: File, finalName: String): String? {
+    fun commitDirectPart(
+        partFile: File,
+        destDir: File,
+        finalName: String,
+        /** >0 时，目标位置上的同名**不完整**残片允许被覆盖复用（见 [isTargetUsable]） */
+        replaceIncompleteUpTo: Long = 0L
+    ): String? {
         val candidates = buildList {
             add(finalName)
             repeat(3) { i -> add(timestampedName(finalName, i)) }
         }.map { File(destDir, it).canonicalFile }
             .filter { DownloadPathPolicy.isContained(destDir.canonicalFile, it) }
-        val dest = candidates.firstOrNull { !it.exists() } ?: return null
+        val dest = candidates.firstOrNull { isTargetUsable(it, replaceIncompleteUpTo) } ?: return null
         return runCatching {
             try {
                 java.nio.file.Files.move(
                     partFile.toPath(), dest.toPath(),
-                    java.nio.file.StandardCopyOption.ATOMIC_MOVE
+                    java.nio.file.StandardCopyOption.ATOMIC_MOVE,
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
                 )
             } catch (e: java.nio.file.AtomicMoveNotSupportedException) {
-                java.nio.file.Files.move(partFile.toPath(), dest.toPath())
+                java.nio.file.Files.move(
+                    partFile.toPath(), dest.toPath(),
+                    java.nio.file.StandardCopyOption.REPLACE_EXISTING
+                )
             } catch (e: Exception) {
                 // 极少数文件系统/占用场景：退化为复制后删除（仍不覆盖已有文件）
                 partFile.inputStream().use { input ->
@@ -141,6 +151,21 @@ object DownloadSaver {
         }.onFailure {
             Log.e(TAG, "直写：提交最终文件失败：${it.message}")
         }.getOrNull()
+    }
+
+    /**
+     * 目标位置是否可用：
+     * - 不存在 → 可用；
+     * - 存在但长度 < [replaceIncompleteUpTo] → 视为**上次中断留下的同名半成品**，允许覆盖复用。
+     *
+     * 这是「断点续传 → 合并/改名阶段被杀」的典型场景：残片还叫原名，如果另起时间戳/(1) 名字重新写，
+     * 用户就会看到两个文件，且旧的那个永远残缺。只在调用方明确给出期望大小时才启用，
+     * 没给期望大小时行为不变（仍不覆盖任何已有文件）。
+     */
+    private fun isTargetUsable(candidate: File, replaceIncompleteUpTo: Long): Boolean {
+        if (!candidate.exists()) return true
+        if (replaceIncompleteUpTo <= 0L) return false
+        return candidate.isFile && candidate.length() < replaceIncompleteUpTo
     }
 
     /** 直写多线程模式的进度清单路径（单线程模式不需要） */
@@ -171,7 +196,12 @@ object DownloadSaver {
      * @param targetDirUri 自定义保存目录（桌面版为普通目录绝对路径）；null 时用系统默认 Downloads
      * @return 保存目的地；路径非法/无可用目标时返回 null
      */
-    fun openDestination(fileName: String, targetDirUri: String? = null): DownloadDestination? {
+    fun openDestination(
+        fileName: String,
+        targetDirUri: String? = null,
+        /** >0 时，目标位置上的同名**不完整**残片允许被覆盖复用（见 [isTargetUsable]） */
+        replaceIncompleteUpTo: Long = 0L
+    ): DownloadDestination? {
         val safePath = DownloadPathPolicy.sanitize(
             fileName,
             fallbackName = "download_${System.currentTimeMillis()}"
@@ -202,7 +232,8 @@ object DownloadSaver {
             val dest = candidates.asSequence()
                 .map { File(destDir, it).canonicalFile }
                 .firstOrNull { candidate ->
-                    DownloadPathPolicy.isContained(canonicalBase, candidate) && !candidate.exists()
+                    DownloadPathPolicy.isContained(canonicalBase, candidate) &&
+                        isTargetUsable(candidate, replaceIncompleteUpTo)
                 } ?: return@runCatching null
             DownloadDestination(
                 path = dest.absolutePath,
@@ -222,7 +253,13 @@ object DownloadSaver {
      * @param targetDirUri 自定义保存目录（桌面版为普通目录绝对路径）；null 时用系统默认 Downloads
      * @return 保存成功后的文件绝对路径；失败返回 null
      */
-    fun save(fileName: String, source: File, targetDirUri: String? = null): String? {
+    fun save(
+        fileName: String,
+        source: File,
+        targetDirUri: String? = null,
+        /** >0 时，目标位置上的同名**不完整**残片允许被覆盖复用（见 [isTargetUsable]） */
+        replaceIncompleteUpTo: Long = 0L
+    ): String? {
         val safePath = DownloadPathPolicy.sanitize(
             fileName,
             fallbackName = "download_${System.currentTimeMillis()}"
@@ -254,7 +291,8 @@ object DownloadSaver {
             val dest = candidates.asSequence()
                 .map { File(destDir, it).canonicalFile }
                 .firstOrNull { candidate ->
-                    DownloadPathPolicy.isContained(canonicalBase, candidate) && !candidate.exists()
+                    DownloadPathPolicy.isContained(canonicalBase, candidate) &&
+                        isTargetUsable(candidate, replaceIncompleteUpTo)
                 } ?: return@runCatching null
             source.inputStream().use { input ->
                 dest.outputStream().use { output ->

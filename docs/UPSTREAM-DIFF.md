@@ -496,6 +496,36 @@
 | `fbcbd0b`（#229，仅翻页部分） | `GuangYaApi.listShareFiles` 翻页三级回落（hasMore → total/游标偏移 → 满页+游标）；蓝奏文件夹成员下载、短信登录设备未移植 |
 | 未移植 | 微信解析（#296）、解析历史（#337）、控制中心磁贴（#265）、百度 P2P（#240，另有 #62）、小红书多码流（#325）、B 站多 P（桌面已有 #88）、多语言（#247）、下载文件名归一化（#215）等 |
 
+### 9.17 本次对齐（上游 PR #231：139 云盘口令）
+
+本轮覆盖上游 `41534b2`/`d0c69e2`（PR #231「增加对 139 网盘口令的支持」）：
+**139 个人云盘口令（App 分享口令）→ 官方分享链接**，之后完全复用既有 139 分享链路。
+
+#### 已移植
+
+| 上游内容 | 桌面实现与取舍 |
+| --- | --- |
+| 口令识别与 XML 协议 | **新增纯逻辑文件** `data/network/C139Kouling.kt`（口令正则 / 提取码提取 / 两段 XML 请求构造 / 关闭 XXE 的 DOM 解析，逐行对齐上游、去掉 AGPL 文件头与 Android 依赖）。`C139Constants` 增两段端点 `SHARE_CODE_INFO_URL`/`SHARE_CODE_GENERAL_URL`、App release 的 **24 字节 AES-192-CBC 密钥** `SHARE_CODE_AES_KEY` 与渠道头（`SHARE_CODE_APP_VERSION=13.2.4` / `SHARE_CODE_APP_CHANNEL=10000023` / `SHARE_CODE_MM_SOURCE=021`）。 |
+| 两段加密请求 | `C139Api.encryptBody`/`decryptBody` 增加可选 `key`（默认仍是 16 字节分享密钥，口令走 24 字节 `shareCodeAesKey`，两者不可混用）；新增 `resolveKouling`（第一段必须同时带 `passwd` 与 `isPasswd=1`，否则受保护分享返回 9188；第二段用「用户填的提取码 > 服务端回吐的提取码」换官方链接）与 `postShareCodeXml`（`hcy-cool-flag:1`、`type-factory:0`、App 渠道头、`text/xml`；响应解密失败且正文确实以 `<` 开头才回退明文）。 |
+| 仓库层与入口 | `C139ResolveRepository.resolveKouling` 把结果包成 `Result<String>`，并用 `ShareLinkParser` 复核返回链接确实属于 `C139`；`ResolveViewModel.startResolve` 在「不是分享链接且命中 139 口令」时先换链（不再落到迅雷/星海），提取码取「输入框 > 口令内文本」，`currentLink` / `currentPwd` / `downloadManager.currentShareUrl` 统一切到真实分享链接后再走 `createSession`。 |
+| UI | `ResolveScreen` 剪贴板建议卡片识别口令（标题「检测到 139 网盘口令」）、链接变化时自动回填口令里的提取码、说明与占位符加「139 云盘口令」。 |
+| 设备信息 | **桌面化重写** `data/network/C139DeviceInfo.kt`：上游 `from(Context)` 读 `Build`/`displayMetrics`/`SharedPreferences`；桌面 `from()` 改读 JVM 系统属性（`os.name`/`os.arch`/`os.version`）、AWT `Toolkit.screenSize` 与 `Locale`，安装 ID 用 32 位十六进制落 `AppContext.miscPrefs`（键 `c139_installation_id`，与 `Pan123DeviceId` 同一套懒加载 + 持久化），无图形环境回退 `0X0`；`MainScreen` 注入 `deviceInfoProvider = { C139DeviceInfo.from() }`，未注入的测试路径用 `fallback()`。`android <版本>` 是 App 协议的固定字段位，填宿主系统版本。 |
+
+#### 验证
+
+- **纯逻辑单测**：新增 `C139KoulingTest`（13 项：整段文案取口令/提取码、中文口令 `codeType=2`、负例不误触、`isPasswd` 取值、CDATA/实体转义、两段响应解析、服务端错误码带出、非 XML 响应）——已加入 `:desktop:test` 与 `testInProcess` 清单，全部通过；`:desktop:test` 全量 126 项 0 失败。
+- **真机链路实测**（临时探针，验证后已删除）：生成的设备头为
+  `1|127.0.0.1|1|13.2.4|Windows 10|Desktop-amd64|<32 位安装 ID>|02-00-00-00-00-00|android 10.0|1920X1080|zh||||021|0|`；
+  两段请求均 HTTP 200 且 AES-192 解密成功，换出 `https://yun.139.com/shareweb/#/w/i/<linkID>`，
+  `ShareLinkParser` 二次解析为 `C139`，再用回吐的提取码调 `getShareFiles` 正常列出文件；
+  故意填错提取码时服务端返回 `9188 提取码非法` 并把原因带到 UI 错误态。
+
+#### 跳过 / 桌面差异
+
+| 上游内容 | 处理 |
+| --- | --- |
+| Android `SharedPreferences` / `Build` / `displayMetrics` 设备信息源 | **改为桌面等价实现**（见上表「设备信息」），字段格式与上游一致，取值来源不同 |
+| 桌面独有的右下角全局剪贴板弹窗（`ClipboardLinkPopup`） | **未扩展**：该弹窗由 `ShareLinkParser` 驱动，要求文本里已有可解析的分享 URL；口令本身没有 URL，需要单独的「待换链」检测分支。解析页内的剪贴板建议卡片已支持口令，本次不扩大改动面。 |
 
 
 

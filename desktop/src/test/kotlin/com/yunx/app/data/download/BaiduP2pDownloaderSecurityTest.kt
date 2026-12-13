@@ -27,11 +27,11 @@ class BaiduP2pDownloaderSecurityTest {
 
     @Test
     fun rejectsPlaintextSeedEndpointBeforeAnyNetwork() = runBlocking {
-        // 明文 http 会把 fgid/uid/devuid 暴露给中间人：必须在发请求前就失败
-        val downloader = BaiduP2pDownloader(seedEndpoint = "http://nj.t.bcsp2p.baidu.com/seed")
+        // 明文 http 只放行「没有 TLS 端口的 Seed 主机」：其它主机的 http 地址必须在发请求前就失败
+        val downloader = BaiduP2pDownloader(seedEndpoint = "http://pan.baidu.com/seed")
         val error = runCatching { downloader.prepare(spec(1024), "BDUSS=x") }.exceptionOrNull()
         assertTrue("应抛出 IOException，实际：$error", error is IOException)
-        assertTrue(error?.message?.contains("https") == true)
+        assertTrue(error?.message?.contains("已拒绝") == true)
     }
 
     @Test
@@ -69,6 +69,29 @@ class BaiduP2pDownloaderSecurityTest {
             part.writeBytes(ByteArray(range.toInt()) { 8 })
             val changed = downloader.downloadRange(spec(range), session, 0L, range - 1, part) {}
             assertTrue(changed != digest)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun cdnOnlyChannelReturnsWholePartDigestWithoutNetwork() = runBlocking {
+        // P2P 失败转 CDN 续传时走 downloadCdnRange：分片已完整时同样直接返回整片摘要
+        val dir = Files.createTempDirectory("p2pcdn").toFile()
+        try {
+            val range = BaiduConstants.P2P_RANGE_SIZE.toLong()
+            val part = File(dir, "part_0")
+            val content = ByteArray(range.toInt()) { 9 }
+            part.writeBytes(content)
+
+            val downloader = BaiduP2pDownloader(seedEndpoint = BaiduConstants.P2P_SEED_URL)
+            val digest = downloader.downloadCdnRange(
+                spec(range), "BDUSS=x", 0L, range - 1, part
+            ) {}
+
+            val expected = MessageDigest.getInstance("SHA-256").digest(content)
+                .joinToString("") { "%02x".format(it) }
+            assertEquals(expected, digest)
         } finally {
             dir.deleteRecursively()
         }

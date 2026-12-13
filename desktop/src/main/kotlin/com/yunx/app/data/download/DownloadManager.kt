@@ -696,6 +696,14 @@ class DownloadManager(
     private val taskPartDigests = ConcurrentHashMap<Long, ConcurrentHashMap<String, String>>()
 
     /**
+     * 百度 P2P 连续失败计数：Seed / fgid / 密钥过期后 P2P 永远起不来，不能每次重试都重走 Seed
+     * （每轮要等连接超时，且会反复丢掉/重建分片计划）。达到阈值后保留已下载分片，
+     * 改用同一套分片计划从明文 CDN 续传（见 [BaiduP2pDownloader.downloadCdnRange]）。
+     * 任务结束（成功/失败/删除）时清理，避免影响下一次全新下载。
+     */
+    private val p2pResumeFailures = ConcurrentHashMap<Long, Int>()
+
+    /**
      * 为某个分片准备分片级校验摘要：先把**断点续传已有的前缀**喂进去，之后由
      * [ChunkDownloader.downloadChunk] 在写入时增量更新（全程只多读一次前缀，不额外读整个分片）。
      * ★ 前缀读取失败时返回 null（这一片放弃校验）：校验只做"额外保险"，绝不能把正常下载弄挂。
@@ -1058,6 +1066,8 @@ class DownloadManager(
                     // 任务协程已结束，在飞表不会再更新：撤掉下载调试的登记（否则会留下一个空表占位）
                     activeChunkMaps.remove(id)
                     taskPartDigests.remove(id)
+                    // P2P 连续失败计数只在本次任务内累计，任务结束即作废
+                    p2pResumeFailures.remove(id)
                     // 只移除自己注册的 deferred：
                     // 若暂停后立即恢复（新 job 已注册到同一 id），不能误删新任务的注册，
                     // 否则新任务将无法再被暂停/删除（后台继续下载）
@@ -2097,28 +2107,62 @@ class DownloadManager(
                 task = task.copy(url = fallback)
                 taskSizes[id] = spec.fileSize
             } else {
-                try {
-                    p2pDownload(id, task, spec, headers)
-                    return
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: DownloadCacheMaintenance.LowDiskSpaceException) {
-                    throw e
-                } catch (e: Exception) {
-                    // 已有 P2P 分片交给重试续传；没有进度时再整体切到明文 CDN。
-                    val progressed = chunkDirOf(id).walkTopDown()
-                        .filter { it.isFile && it.name.startsWith("part_") }
-                        .sumOf { it.length() }
-                    if (progressed > 0L || fallback.isNullOrBlank()) throw e
-                    Log.w(TAG, "runTask: id=$id P2P 初始化失败，回退 CDN：${e.message}")
-                    DownloadDebugLog.record(
-                        id, "P2P 回退 CDN",
-                        "尚未产生分片，切换到 ${LogRedactor.url(fallback)}：${e.message ?: e.javaClass.simpleName}"
-                    )
-                    chunkDirOf(id).deleteRecursively()
-                    taskPartDigests.remove(id)
-                    task = task.copy(url = fallback)
-                    taskSizes[id] = spec.fileSize
+                // 用户关掉「下载重试」时第一次带进度失败就直接切 CDN，否则先用一次重试探抖动
+                val cdnThreshold = if (retryCountProvider() > 0) 2 else 1
+                var cdnOnly = (p2pResumeFailures[id] ?: 0) >= cdnThreshold
+                while (true) {
+                    try {
+                        p2pDownload(id, task, spec, headers, cdnOnly)
+                        p2pResumeFailures.remove(id)
+                        return
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: DownloadCacheMaintenance.LowDiskSpaceException) {
+                        throw e
+                    } catch (e: Exception) {
+                        if (fallback.isNullOrBlank()) throw e
+                        val progressed = chunkDirOf(id).walkTopDown()
+                            .filter { it.isFile && it.name.startsWith("part_") }
+                            .sumOf { it.length() }
+                        if (progressed <= 0L) {
+                            // 还没有任何分片：整体切到明文 CDN，按通用 HTTP 分片重新下
+                            Log.w(TAG, "runTask: id=$id P2P 初始化失败，回退 CDN：${e.message}")
+                            DownloadDebugLog.record(
+                                id, "P2P 回退 CDN",
+                                "尚未产生分片，切换到 ${LogRedactor.url(fallback)}：" +
+                                    (e.message ?: e.javaClass.simpleName)
+                            )
+                            DiagnosticLog.warn(
+                                DiagnosticLog.DOWNLOAD, "baidu_p2p_cdn_fallback",
+                                "task=$id | ${e.message}"
+                            )
+                            chunkDirOf(id).deleteRecursively()
+                            taskPartDigests.remove(id)
+                            p2pResumeFailures.remove(id)
+                            task = task.copy(url = fallback)
+                            taskSizes[id] = spec.fileSize
+                            break
+                        }
+                        val failures = p2pResumeFailures.merge(id, 1, Int::plus) ?: 1
+                        if (!cdnOnly && failures < cdnThreshold) throw e
+                        if (cdnOnly) throw e
+                        // 保留已下载分片，改用同一套分片计划从 CDN 续传（不必删任务重下）
+                        cdnOnly = true
+                        Log.w(
+                            TAG,
+                            "runTask: id=$id P2P 连续失败 $failures 次（已下载 $progressed 字节），" +
+                                "保留分片改走 CDN 续传：${e.message}"
+                        )
+                        DownloadDebugLog.record(
+                            id, "P2P 转 CDN 续传",
+                            "失败 $failures 次后保留 $progressed 字节，改用 CDN 补齐：" +
+                                (e.message ?: e.javaClass.simpleName)
+                        )
+                        DiagnosticLog.warn(
+                            DiagnosticLog.DOWNLOAD, "baidu_p2p_resume_via_cdn",
+                            "task=$id | failures=$failures | progressed=$progressed | ${e.message}"
+                        )
+                    }
                 }
             }
         }
@@ -3730,7 +3774,9 @@ class DownloadManager(
         id: Long,
         task: DownloadTaskEntity,
         spec: BaiduP2pSpec,
-        headers: Map<String, String>
+        headers: Map<String, String>,
+        /** true = 跳过 Seed 控制面，直接按同一套分片计划从 locatedownload 明文 CDN 续传 */
+        cdnOnly: Boolean = false
     ) {
         if (!isTaskActive()) return
         val total = spec.fileSize
@@ -3803,7 +3849,13 @@ class DownloadManager(
         if (initial < total) {
             val downloaderP2p = baiduP2pDownloaderProvider()
             val cookie = headers.entries.firstOrNull { it.key.equals("Cookie", true) }?.value.orEmpty()
-            val session = downloaderP2p.prepare(spec, cookie)
+            val session = if (cdnOnly) {
+                Log.w(TAG, "p2pDownload: id=$id 跳过 Seed，改用 CDN 按原分片计划续传")
+                DownloadDebugLog.record(id, "P2P 转 CDN 续传", "跳过 Seed 控制面，按原分片计划从 CDN 续传")
+                null
+            } else {
+                downloaderP2p.prepare(spec, cookie)
+            }
             val localLimiter = Semaphore(actualWorkers)
             val onProgress: suspend (Long) -> Unit = { delta ->
                 speedLimiter.awaitAllow(delta)
@@ -3823,9 +3875,15 @@ class DownloadManager(
                                 val start = index.toLong() * chunkSize
                                 val end = start + minOf(chunkSize, total - start) - 1L
                                 // 返回整片摘要（含续传前缀）：登记到本任务的分片摘要表
-                                val digest = downloaderP2p.downloadRange(
-                                    spec, session, start, end, part, onProgress
-                                )
+                                val digest = if (session != null) {
+                                    downloaderP2p.downloadRange(
+                                        spec, session, start, end, part, onProgress
+                                    )
+                                } else {
+                                    downloaderP2p.downloadCdnRange(
+                                        spec, cookie, start, end, part, onProgress
+                                    )
+                                }
                                 partDigests[part.name] = digest
                             }
                         }

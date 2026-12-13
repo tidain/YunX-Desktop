@@ -32,7 +32,8 @@ import java.net.InetAddress
  * 因此这里做两层限制：
  * - 数据面（POP 节点）：只允许**公网单播地址**，拒绝环回、私网、链路本地、CGNAT、
  *   组播、保留段与 IPv4 映射的同类地址；
- * - 控制面（Seed / 上传开关）：只允许 https + 百度域名（`*.baidu.com`），明文 http 一律拒绝。
+ * - 控制面（Seed / 上传开关）：只允许百度域名；https 是默认要求，
+ *   **唯一例外是 Seed 主机**（它的 443 端口没有监听，只能走 http，见 [PLAINTEXT_CONTROL_HOSTS]）。
  *
  * 纯计算、不碰网络，便于单测覆盖（见 BaiduP2pHostPolicyTest）。
  */
@@ -40,6 +41,15 @@ object BaiduP2pHostPolicy {
 
     /** 控制面允许的域名后缀（百度自家域名）。 */
     private val CONTROL_HOST_SUFFIXES = listOf(".baidu.com", ".baiducontent.com")
+
+    /**
+     * 允许走**明文 http** 的控制面主机（白名单，只有 Seed）。
+     *
+     * `nj.t.bcsp2p.baidu.com:443` 实测没有 TLS 监听（TCP 直接超时），而 Seed 只能走 http；
+     * 请求体本身是 AES 加密包，链路上只暴露 `uk` 参数。其它任何主机（包括同域的
+     * `pan.baidu.com`）仍然必须 https。
+     */
+    private val PLAINTEXT_CONTROL_HOSTS = setOf("nj.t.bcsp2p.baidu.com")
 
     /** Seed 下发的节点地址形态：只接受 IPv4 / IPv6 字面量，不接受主机名。 */
     fun isAllowedPeerHost(host: String): Boolean {
@@ -74,15 +84,20 @@ object BaiduP2pHostPolicy {
         addresses.filter { isAllowedPeerAddress(it) }
 
     /**
-     * 控制面（Seed / 上传开关）只接受 https + 百度域名。
+     * 控制面（Seed / 上传开关）端点校验。
      *
-     * 明文 http 会把 fgid / uid / devuid 暴露给链路上的任何中间人；
-     * 而域名限制避免把控制面重定向到第三方主机。
+     * - https：只允许百度域名，避免把控制面重定向到第三方主机；
+     * - http：只允许 [PLAINTEXT_CONTROL_HOSTS] 里的 Seed 主机（它没有 TLS 端口），
+     *   其它百度接口走明文一律拒绝。
      */
     fun isAllowedControlEndpoint(url: String): Boolean {
         val lower = url.lowercase()
-        if (!lower.startsWith("https://")) return false
-        val authority = lower.removePrefix("https://").substringBefore('/')
+        val scheme = when {
+            lower.startsWith("https://") -> "https"
+            lower.startsWith("http://") -> "http"
+            else -> return false
+        }
+        val authority = lower.removePrefix("$scheme://").substringBefore('/')
         if (authority.isEmpty()) return false
         // 去掉端口与 userinfo，只比较主机名
         val hostAndPort = authority.substringAfterLast('@')
@@ -91,6 +106,7 @@ object BaiduP2pHostPolicy {
             else -> hostAndPort.substringBefore(':')
         }.substringBefore('?')
         if (host.isEmpty()) return false
+        if (scheme == "http") return host in PLAINTEXT_CONTROL_HOSTS
         return host == "baidu.com" || CONTROL_HOST_SUFFIXES.any { host.endsWith(it) }
     }
 

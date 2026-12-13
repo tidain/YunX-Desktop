@@ -120,13 +120,15 @@ class BaiduP2pHostPolicyTest {
     }
 
     @Test
-    fun controlEndpointRequiresHttpsAndBaiduDomain() {
+    fun controlEndpointAllowsHttpsBaiduHostsPlusSeedHttp() {
         assertTrue(BaiduP2pHostPolicy.isAllowedControlEndpoint("https://nj.t.bcsp2p.baidu.com/seed"))
         assertTrue(BaiduP2pHostPolicy.isAllowedControlEndpoint("https://pan.baidu.com/cms/config?x=1"))
         assertTrue(BaiduP2pHostPolicy.isAllowedControlEndpoint("https://pan.baidu.com:443/cms/config"))
-        // 明文 http：Seed 里有 fgid/uid/devuid，不允许降级
-        assertFalse(BaiduP2pHostPolicy.isAllowedControlEndpoint("http://nj.t.bcsp2p.baidu.com/seed"))
+        // Seed 主机 443 没有监听（实测 TCP 超时），只有它允许 http；其它接口照旧必须 https
+        assertTrue(BaiduP2pHostPolicy.isAllowedControlEndpoint("http://nj.t.bcsp2p.baidu.com/seed"))
+        assertFalse(BaiduP2pHostPolicy.isAllowedControlEndpoint("http://pan.baidu.com/cms/config"))
         // 第三方域名 / 伪装域名 / userinfo 混淆
+        assertFalse(BaiduP2pHostPolicy.isAllowedControlEndpoint("http://evil.example.com/seed"))
         assertFalse(BaiduP2pHostPolicy.isAllowedControlEndpoint("https://evil.example.com/seed"))
         assertFalse(BaiduP2pHostPolicy.isAllowedControlEndpoint("https://baidu.com.evil.example/seed"))
         assertFalse(BaiduP2pHostPolicy.isAllowedControlEndpoint("https://pan.baidu.com@evil.example/seed"))
@@ -134,8 +136,9 @@ class BaiduP2pHostPolicyTest {
     }
 
     @Test
-    fun shippedSeedEndpointIsSecure() {
-        assertTrue(BaiduConstants.P2P_SEED_URL.startsWith("https://"))
+    fun shippedSeedEndpointKeepsReachableScheme() {
+        // 该主机只监听 80：改成 https 会让 P2P 每次初始化失败并静默回退 CDN（下载变慢）
+        assertTrue(BaiduConstants.P2P_SEED_URL.startsWith("http://"))
         assertTrue(BaiduP2pHostPolicy.isAllowedControlEndpoint(BaiduConstants.P2P_SEED_URL))
     }
 }

@@ -249,9 +249,40 @@ class BaiduP2pDownloader(
         endInclusive: Long,
         partFile: File,
         onBytes: suspend (Long) -> Unit
+    ): String = appendRanges(spec.fileSize, start, endInclusive, partFile, onBytes) { position, length ->
+        requestRange(spec, session, position, length)
+    }
+
+    /**
+     * 同 [downloadRange]，但只走 locatedownload 下发的明文 CDN。
+     *
+     * Seed / fgid / 密钥过期后 P2P 永远起不来，这条通道让任务**沿用同一套分片计划**从 CDN
+     * 续传（对齐 Android 版）：不必让用户删任务重下，也不会把已下载的分片丢掉。
+     *
+     * @return 整片（含续传前缀）的 SHA-256 十六进制摘要，与 [downloadRange] 同口径
+     */
+    suspend fun downloadCdnRange(
+        spec: BaiduP2pSpec,
+        cookie: String,
+        start: Long,
+        endInclusive: Long,
+        partFile: File,
+        onBytes: suspend (Long) -> Unit
+    ): String = appendRanges(spec.fileSize, start, endInclusive, partFile, onBytes) { position, length ->
+        requestCdnRange(spec, cookie, position, length)
+    }
+
+    /** 两种取数通道共用的落盘 / 断点 / 摘要逻辑。 */
+    private suspend fun appendRanges(
+        fileSize: Long,
+        start: Long,
+        endInclusive: Long,
+        partFile: File,
+        onBytes: suspend (Long) -> Unit,
+        fetch: suspend (position: Long, length: Long) -> ByteArray
     ): String = withContext(Dispatchers.IO) {
         require(endInclusive >= start) { "P2P 下载区间非法（$start..$endInclusive）" }
-        require(start >= 0 && endInclusive < spec.fileSize) { "P2P 下载区间超出文件大小" }
+        require(start >= 0 && endInclusive < fileSize) { "P2P 下载区间超出文件大小" }
         require(start % BaiduConstants.P2P_ENCRYPT_SLICE_SIZE == 0L) {
             "P2P 分片起点必须按 ${BaiduConstants.P2P_ENCRYPT_SLICE_SIZE} 字节对齐"
         }
@@ -292,9 +323,9 @@ class BaiduP2pDownloader(
                     BaiduConstants.P2P_RANGE_SIZE.toLong(),
                     endInclusive - position + 1
                 )
-                val plain = requestRange(spec, session, position, length)
+                val plain = fetch(position, length)
                 if (plain.size.toLong() != length) {
-                    throw IOException("POP 返回字节数不符：期望 $length，实际 ${plain.size}")
+                    throw IOException("返回字节数不符：期望 $length，实际 ${plain.size}")
                 }
                 output.write(plain)
                 output.flush()

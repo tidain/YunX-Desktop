@@ -62,11 +62,15 @@ object BaiduConstants {
     /**
      * Seed 查询接口；uk 由调用方追加。
      *
-     * ★ 必须是 https：Seed 请求携带 fgid / uid / devuid，明文 http 会被链路上的中间人读取，
-     *   也能被改成任意响应。下载器在发请求前用 [BaiduP2pHostPolicy] 再校验一次
-     *   （https + 百度域名），不匹配直接失败、不降级成明文。
+     * ★ 只能是 http：该主机的 443 端口**没有监听**（实测 TCP 连接直接超时），
+     *   强行走 https 会让 P2P 每次初始化都失败、静默回退到限速 CDN（表现为「下载很慢」）。
+     *   风险由三点收敛：
+     *   1. Seed 请求体是 AES-128-ECB 加密包（见 [BaiduDownloadCrypto.buildSeedPacket]），
+     *      明文链路上只暴露 `uk` 查询参数；
+     *   2. 控制面域名被 [BaiduP2pHostPolicy] 钉死在这个主机（不允许任意 http 地址）；
+     *   3. 数据面 POP 节点另有公网单播白名单，与这条链路无关。
      */
-    const val P2P_SEED_URL = "https://nj.t.bcsp2p.baidu.com/seed"
+    const val P2P_SEED_URL = "http://nj.t.bcsp2p.baidu.com/seed"
 
     /** P2P 内核协议版本 */
     const val P2P_SDK_VERSION = "3.0.20.242"

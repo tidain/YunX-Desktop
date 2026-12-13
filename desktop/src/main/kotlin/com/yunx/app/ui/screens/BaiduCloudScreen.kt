@@ -82,8 +82,10 @@ import com.yunx.app.ui.resolve.DownloadLinkDialog
 import com.yunx.app.ui.resolve.BackToParentItem
 import com.yunx.app.ui.resolve.CrumbBar
 import com.yunx.app.ui.resolve.ShareFileRow
+import com.yunx.app.ui.resolve.formatSize
 import com.yunx.app.ui.viewmodel.BaiduCloudUiState
 import com.yunx.app.ui.viewmodel.BaiduCloudViewModel
+import com.yunx.app.util.FileTimeFormat
 
 /** 百度非会员限速阈值：>300MB 提示 */
 private const val BAIDU_LIMIT_BYTES = 300L * 1024 * 1024
@@ -618,11 +620,27 @@ private fun BaiduActionSheet(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(file.fname, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, maxLines = 1)
+                    // 类型 / 大小 · 修改时间（与文件列表副标题同一套格式）
                     Text(
-                        text = if (file.isdir) "文件夹" else "文件",
+                        text = buildString {
+                            append(if (file.isdir) "文件夹" else "文件 · ${formatSize(file.fsize)}")
+                            val modified = FileTimeFormat.short(file.modifyTime)
+                            if (modified.isNotBlank()) append("  ·  修改于 ").append(modified)
+                        },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    // 创建时间由百度 server_ctime 提供；其它来源没有该字段时整行不显示
+                    val created = FileTimeFormat.full(file.createTime)
+                    if (created.isNotBlank()) {
+                        Text(
+                            text = "创建于 $created",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))

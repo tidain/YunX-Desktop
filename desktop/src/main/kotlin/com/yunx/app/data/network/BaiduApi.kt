@@ -335,7 +335,8 @@ suspend fun listShare(surl: String, sekey: String, dir: String, cookie: String, 
                             pdirFid = path,
                             fidToken = "",
                             modifyTime = item.optString("server_mtime"),
-                            sourceFid = item.optString("fs_id")
+                            sourceFid = item.optString("fs_id"),
+                            createTime = item.optString("server_ctime")
                         )
                     )
                 }
@@ -696,7 +697,8 @@ suspend fun listShare(surl: String, sekey: String, dir: String, cookie: String, 
                         isdir = item.optInt("isdir") == 1,
                         pdirFid = dir,
                         fidToken = item.optString("path"),
-                        modifyTime = item.optString("server_mtime")
+                        modifyTime = item.optString("server_mtime"),
+                        createTime = item.optString("server_ctime")
                     )
                 )
             }

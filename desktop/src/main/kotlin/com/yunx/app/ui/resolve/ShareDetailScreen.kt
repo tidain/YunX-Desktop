@@ -1,6 +1,7 @@
 package com.yunx.app.ui.resolve
 
 import com.yunx.app.ui.theme.animateItemIfAllowed
+import com.yunx.app.util.FileTimeFormat
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.combinedClickable
@@ -745,10 +746,17 @@ internal fun ShareFileRow(
                     }
                 }
                 Spacer(modifier = Modifier.height(2.dp))
+                // 副标题：文件夹/大小 · 修改时间（各网盘时间字段格式不统一，统一走 FileTimeFormat）
                 Text(
-                    text = if (file.isdir) "文件夹" else formatSize(file.fsize),
+                    text = buildString {
+                        append(if (file.isdir) "文件夹" else formatSize(file.fsize))
+                        val modified = FileTimeFormat.short(file.modifyTime)
+                        if (modified.isNotBlank()) append("  ·  ").append(modified)
+                    },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
             if (onSave != null) {

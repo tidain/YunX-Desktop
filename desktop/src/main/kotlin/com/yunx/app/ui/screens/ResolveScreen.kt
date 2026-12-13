@@ -70,6 +70,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.mikepenz.markdown.m3.Markdown
 import com.yunx.app.data.db.BookmarkEntity
+import com.yunx.app.data.network.C139KoulingParser
 import com.yunx.app.data.network.GitHubLinkParser
 import com.yunx.app.data.network.GitHubMirror
 import com.yunx.app.data.network.LinkInputRouter
@@ -168,7 +169,8 @@ fun ResolveScreen(
             text != ignoredClipboard &&
             (ShareLinkParser.parse(text) != null || GitHubLinkParser.parse(text) != null ||
                 VideoLinkParser.looksLikeVideoLink(text) ||
-                LinkInputRouter.targetOf(text) == LinkInputRouter.Target.P2P)
+                LinkInputRouter.targetOf(text) == LinkInputRouter.Target.P2P ||
+                C139KoulingParser.parse(text) != null)
         ) {
             clipboardSuggestion = text
         }
@@ -199,7 +201,9 @@ fun ResolveScreen(
     // 链接变化时自动匹配提取码（用户未手动输入时）
     LaunchedEffect(link) {
         if (!pwdEdited && pwd.isEmpty()) {
-            ShareLinkParser.parse(link)?.pwd?.let { pwd = it }
+            (ShareLinkParser.parse(link)?.pwd ?: C139KoulingParser.parse(link)?.password)
+                ?.takeIf { it.isNotBlank() }
+                ?.let { pwd = it }
         }
     }
 
@@ -393,6 +397,7 @@ fun ResolveScreen(
         ) {
             animatedSuggestion?.let { suggestion ->
                 val parsed = ShareLinkParser.parse(suggestion)
+                val c139Parsed = C139KoulingParser.parse(suggestion)
                 val githubParsed = GitHubLinkParser.parse(suggestion)
                 val videoParsed = VideoLinkParser.parse(suggestion)
                 val p2pLink = LinkInputRouter.targetOf(suggestion) == LinkInputRouter.Target.P2P
@@ -402,6 +407,7 @@ fun ResolveScreen(
                         githubParsed != null -> "检测到 GitHub 分享链接"
                         p2pLink -> "检测到磁力 / ed2k 下载链接"
                         parsed != null -> "检测到 ${platformLabel(parsed.platform)}分享链接"
+                        c139Parsed != null -> "检测到 ${platformLabel(SharePlatform.C139)}口令"
                         videoParsed != null -> "检测到 ${videoParsed.platform.displayName} 视频链接"
                         else -> "检测到分享链接"
                     },
@@ -418,10 +424,11 @@ fun ResolveScreen(
                             // 视频链接直接进视频解析页，不污染网盘输入框
                             videoParsed != null -> onVideoLink(suggestion)
                             else -> {
+                                val parsedPwd = parsed?.pwd ?: c139Parsed?.password
                                 link = suggestion
-                                pwd = parsed?.pwd.orEmpty()
+                                pwd = parsedPwd.orEmpty()
                                 pwdEdited = true
-                                resolveLink(suggestion, parsed?.pwd)
+                                resolveLink(suggestion, parsedPwd)
                             }
                         }
                     },
@@ -524,7 +531,7 @@ private fun ResolveInputContent(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                text = "粘贴分享链接，一键解析分享内容",
+                text = "粘贴分享链接或口令，一键解析分享内容",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.weight(1f)
@@ -541,7 +548,7 @@ private fun ResolveInputContent(
             value = link,
             onValueChange = onLinkChange,
             modifier = Modifier.fillMaxWidth(),
-            placeholder = { Text("例如：https://pan.quark.cn/s/xxxx 或 迅雷口令") },
+            placeholder = { Text("例如：https://pan.quark.cn/s/xxxx、迅雷口令或 139 云盘口令") },
             leadingIcon = { Icon(Icons.Outlined.Link, contentDescription = null) },
             trailingIcon = {
                 if (link.isNotEmpty()) {

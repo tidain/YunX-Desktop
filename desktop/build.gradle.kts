@@ -157,6 +157,7 @@ tasks.register<JavaExec>("testInProcess") {
         "com.yunx.app.data.network.ShareLinkParserTest",
         "com.yunx.app.data.network.LinkInputRouterTest",
         "com.yunx.app.data.network.StarSeaApiTest",
+        "com.yunx.app.data.network.C139KoulingTest",
         "com.yunx.app.data.download.HlsRequestPolicyTest",
         "com.yunx.app.data.download.HttpRangePolicyTest",
         "com.yunx.app.data.download.ElasticAllocatorTest",

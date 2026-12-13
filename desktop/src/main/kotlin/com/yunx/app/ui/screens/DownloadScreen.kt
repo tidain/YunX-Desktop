@@ -94,6 +94,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.yunx.app.data.db.DownloadTaskEntity
+import com.yunx.app.data.download.BaiduP2pTaskUrl
 import com.yunx.app.data.download.DownloadListLayout
 import com.yunx.app.data.download.DownloadListRow
 import com.yunx.app.data.download.DownloadPlatform
@@ -1479,18 +1480,19 @@ private fun TaskContextMenu(
         },
         text = {
             Column(modifier = Modifier.fillMaxWidth()) {
-                ContextMenuRow(icon = Icons.Outlined.Link, label = "复制分享链接") {
-                    onDismiss()
-                    if (shareUrl.isNotBlank()) {
+                // 没有分享链接的任务（网盘直下）不显示这个入口，避免点了只得到一句「获取失败」
+                if (shareUrl.isNotBlank()) {
+                    ContextMenuRow(icon = Icons.Outlined.Link, label = "复制分享链接") {
+                        onDismiss()
                         DesktopActions.copyToClipboard(shareUrl)
                         SnackbarController.show("分享链接已复制")
-                    } else {
-                        SnackbarController.show("获取分享链接失败")
                     }
                 }
+                // 百度 P2P 任务复制的是解密后的明文快照：快照里的分片解密密钥按作者意见保留，
+                // 复制密文没有意义（换台机器或换个入口都解不开）
                 ContextMenuRow(icon = Icons.Outlined.ContentCopy, label = "复制直链") {
                     onDismiss()
-                    DesktopActions.copyToClipboard(directUrl)
+                    DesktopActions.copyToClipboard(BaiduP2pTaskUrl.copyableTaskUrl(directUrl))
                     SnackbarController.show("直链已复制")
                 }
                 if (onDebug != null) {

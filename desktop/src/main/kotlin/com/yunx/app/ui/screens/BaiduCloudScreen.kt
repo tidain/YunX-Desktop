@@ -82,8 +82,10 @@ import com.yunx.app.ui.resolve.DownloadLinkDialog
 import com.yunx.app.ui.resolve.BackToParentItem
 import com.yunx.app.ui.resolve.CrumbBar
 import com.yunx.app.ui.resolve.ShareFileRow
+import com.yunx.app.ui.resolve.formatSize
 import com.yunx.app.ui.viewmodel.BaiduCloudUiState
 import com.yunx.app.ui.viewmodel.BaiduCloudViewModel
+import com.yunx.app.util.FileTimeFormat
 
 /** 百度非会员限速阈值：>300MB 提示 */
 private const val BAIDU_LIMIT_BYTES = 300L * 1024 * 1024
@@ -124,21 +126,18 @@ fun BaiduCloudScreen(
     val settingsRepo = remember { SettingsRepository() }
     var limitHintDismissed by remember { mutableStateOf(settingsRepo.baiduLimitHintDismissed) }
     var showBaiduLimitDialog by remember { mutableStateOf(false) }
-    var pendingBaiduDownload by remember { mutableStateOf<String?>(null) } // "single" / "batch"
-    var pendingBaiduSaveDir by remember { mutableStateOf("") }
+    // 操作菜单关闭时 actionFile 会清空；捕获文件与保存目录，提示确认后仍能执行原操作。
+    var pendingBaiduDownload by remember { mutableStateOf<(() -> Unit)?>(null) }
     // 「下载到…」目录选择器
     val pickDownloadDir = rememberDownloadDirPicker()
 
     /** 判断是否需要弹限速提示；需要则记录待执行动作并弹窗，否则直接执行 */
     fun maybeShowBaiduLimit(
         files: List<ShareFile>,
-        action: String,
-        saveDir: String = "",
         onProceed: () -> Unit
     ) {
         if (!limitHintDismissed && files.any { it.fsize > BAIDU_LIMIT_BYTES }) {
-            pendingBaiduDownload = action
-            pendingBaiduSaveDir = saveDir
+            pendingBaiduDownload = onProceed
             showBaiduLimitDialog = true
         } else {
             onProceed()
@@ -359,11 +358,11 @@ fun BaiduCloudScreen(
                             count = viewModel.selected.size,
                             actions = listOf(
                                 MultiSelectAction("下载", Icons.Outlined.Download, MaterialTheme.colorScheme.primary) {
-                                    maybeShowBaiduLimit(viewModel.selected, "batch") { viewModel.downloadSelected() }
+                                    maybeShowBaiduLimit(viewModel.selected) { viewModel.downloadSelected() }
                                 },
                                 MultiSelectAction("下载到…", Icons.Outlined.FolderOpen, MaterialTheme.colorScheme.primary) {
                                     pickDownloadDir { dir ->
-                                        maybeShowBaiduLimit(viewModel.selected, "batch", saveDir = dir) {
+                                        maybeShowBaiduLimit(viewModel.selected) {
                                             viewModel.downloadSelected(dir)
                                         }
                                     }
@@ -395,7 +394,7 @@ fun BaiduCloudScreen(
                 showActionSheet = false
                 val f = viewModel.actionFile
                 if (f != null) {
-                    maybeShowBaiduLimit(listOf(f), "single") { viewModel.downloadFile() }
+                    maybeShowBaiduLimit(listOf(f)) { viewModel.downloadFile(f) }
                 }
             },
             onDownloadTo = {
@@ -403,8 +402,8 @@ fun BaiduCloudScreen(
                     val f = viewModel.actionFile
                     if (f != null) {
                         showActionSheet = false
-                        maybeShowBaiduLimit(listOf(f), "single", saveDir = dir) {
-                            viewModel.downloadFileTo(dir)
+                        maybeShowBaiduLimit(listOf(f)) {
+                            viewModel.downloadFileTo(dir, f)
                         }
                     }
                 }
@@ -537,7 +536,10 @@ fun BaiduCloudScreen(
     if (showBaiduLimitDialog) {
         var neverShow by remember { mutableStateOf(limitHintDismissed) }
         AlertDialog(
-            onDismissRequest = { showBaiduLimitDialog = false },
+            onDismissRequest = {
+                showBaiduLimitDialog = false
+                pendingBaiduDownload = null
+            },
             title = { Text("下载大文件提示") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -558,25 +560,16 @@ fun BaiduCloudScreen(
                         showBaiduLimitDialog = false
                         settingsRepo.baiduLimitHintDismissed = neverShow
                         limitHintDismissed = neverShow
-                        when (pendingBaiduDownload) {
-                            "single" -> if (pendingBaiduSaveDir.isNotBlank()) {
-                                viewModel.downloadFileTo(pendingBaiduSaveDir)
-                            } else {
-                                viewModel.downloadFile()
-                            }
-                            "batch" -> if (pendingBaiduSaveDir.isNotBlank()) {
-                                viewModel.downloadSelected(pendingBaiduSaveDir)
-                            } else {
-                                viewModel.downloadSelected()
-                            }
-                        }
+                        pendingBaiduDownload?.invoke()
                         pendingBaiduDownload = null
-                        pendingBaiduSaveDir = ""
                     }
                 ) { Text("继续下载") }
             },
             dismissButton = {
-                TextButton(onClick = { showBaiduLimitDialog = false }) { Text("取消") }
+                TextButton(onClick = {
+                    showBaiduLimitDialog = false
+                    pendingBaiduDownload = null
+                }) { Text("取消") }
             }
         )
     }
@@ -627,11 +620,27 @@ private fun BaiduActionSheet(
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(file.fname, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Medium, maxLines = 1)
+                    // 类型 / 大小 · 修改时间（与文件列表副标题同一套格式）
                     Text(
-                        text = if (file.isdir) "文件夹" else "文件",
+                        text = buildString {
+                            append(if (file.isdir) "文件夹" else "文件 · ${formatSize(file.fsize)}")
+                            val modified = FileTimeFormat.short(file.modifyTime)
+                            if (modified.isNotBlank()) append("  ·  修改于 ").append(modified)
+                        },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
+                    // 创建时间由百度 server_ctime 提供；其它来源没有该字段时整行不显示
+                    val created = FileTimeFormat.full(file.createTime)
+                    if (created.isNotBlank()) {
+                        Text(
+                            text = "创建于 $created",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
             Spacer(modifier = Modifier.height(12.dp))

@@ -157,6 +157,11 @@ tasks.register<JavaExec>("testInProcess") {
         "com.yunx.app.data.network.ShareLinkParserTest",
         "com.yunx.app.data.network.LinkInputRouterTest",
         "com.yunx.app.data.network.StarSeaApiTest",
+        "com.yunx.app.data.network.BaiduP2pHostPolicyTest",
+        "com.yunx.app.data.network.BaiduDownloadCryptoTest",
+        "com.yunx.app.data.network.BaiduP2pProtoTest",
+        "com.yunx.app.data.network.BaiduP2pSpecTest",
+        "com.yunx.app.data.network.BaiduConstantsCookieTest",
         "com.yunx.app.data.download.HlsRequestPolicyTest",
         "com.yunx.app.data.download.HttpRangePolicyTest",
         "com.yunx.app.data.download.ElasticAllocatorTest",
@@ -168,6 +173,8 @@ tasks.register<JavaExec>("testInProcess") {
         "com.yunx.app.data.download.ChunkDownloaderDirectTest",
         "com.yunx.app.data.download.DownloadCacheMaintenanceTest",
         "com.yunx.app.data.download.DownloadManagerDirectIntegrationTest",
+        "com.yunx.app.data.download.BaiduP2pDownloaderSecurityTest",
+        "com.yunx.app.data.download.BaiduP2pTaskUrlTest",
         "com.yunx.app.data.download.DashMergedFileNameTest",
         "com.yunx.app.data.db.SecureAccountDaosTest",
         "com.yunx.app.data.storage.StorageMigratorTest",
@@ -176,6 +183,7 @@ tasks.register<JavaExec>("testInProcess") {
         "com.yunx.app.data.network.XunleiWebCredentialTest",
         "com.yunx.app.data.network.XunleiApiPagingTest",
         "com.yunx.app.util.LogRedactorTest",
+        "com.yunx.app.util.FileTimeFormatTest",
         "com.yunx.app.ui.viewmodel.BaiduCloudDownloadHeadersTest",
         "com.yunx.app.ui.jcef.MergeCookiesByNameTest"
     )

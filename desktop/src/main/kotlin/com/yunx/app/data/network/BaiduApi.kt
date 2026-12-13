@@ -50,20 +50,33 @@ data class BaiduLocatedownloadInfo(
     val encryptKey: BaiduEncryptKey?,
     val encryptKeyList: List<BaiduEncryptKey>,
     val sl: Long,
-    val fsl: Long,
-    val maxContinuousFailure: Int,
-    val bakRankSliceNum: Int
+    val fsl: Long
 ) {
-    /**
-     * 明文 CDN 候选：HTTP Range 可以直接写盘，不需要在下载器里再做一层 AES 解密。
-     * 仅把明确标记为明文的 HTTPS 地址交给普通 HTTP 下载器，避免写入加密内容。
-     */
-    fun bestPlainCdnUrl(): String? {
-        return urls.asSequence()
+    /** 明文 CDN 候选（按 rank 排序、去重）：P2P 补齐只能用明文，混入密文会污染整文件。 */
+    fun plainCdnUrls(limit: Int = Int.MAX_VALUE): List<String> =
+        urls.asSequence()
             .filter { it.encrypt == 0 && it.url.startsWith("https://", ignoreCase = true) }
             .sortedBy { it.rank }
-            .firstOrNull()
-            ?.url
+            .map { it.url }
+            .distinct()
+            .take(limit)
+            .toList()
+
+    /**
+     * 普通 CDN 下载的取链结果：恢复旧实现的三级兜底（维护者评审意见）。
+     *
+     * 1. `encrypt == 0` 的 https：明文直链，Range 可直接写盘；
+     * 2. 任意 https：只会下发 d2-ant 加密通道的账号仍有机会（旧版行为），
+     *    代价是这类直链可能是密文，需要调用方另行解密；
+     * 3. 任意候选：最后的兜底，至少有响应可诊断。
+     *
+     * ★ P2P 路径请用 [plainCdnUrls]，不要把加密候选当成补齐源。
+     */
+    fun bestCdnUrl(): String? {
+        plainCdnUrls().firstOrNull()?.let { return it }
+        val ordered = urls.sortedBy { it.rank }
+        return ordered.firstOrNull { it.url.startsWith("https://", ignoreCase = true) }?.url
+            ?: ordered.firstOrNull()?.url
     }
 }
 
@@ -430,7 +443,15 @@ suspend fun listShare(surl: String, sekey: String, dir: String, cookie: String, 
         forceCdn: Boolean = false
     ): String = withContext(Dispatchers.IO) {
         val info = fetchLocatedownloadInfo(path, cookie)
-        val cdn = info.bestPlainCdnUrl()
+        // 三级兜底取链（明文优先，其次 https，最后任意候选）。落到加密通道时给出诊断，
+        // 避免用户只看到「下载出来是乱码」却不知道走的是 d2-ant。
+        val cdn = info.bestCdnUrl()
+        if (cdn != null && info.plainCdnUrls().isEmpty()) {
+            DiagnosticLog.warn(
+                DiagnosticLog.NETWORK, "baidu_ld_encrypted_only",
+                "locatedownload 只返回了加密通道候选，已按旧实现兜底使用"
+            )
+        }
         val wantP2p = !forceCdn && downloadModeProvider() == BaiduConstants.DOWNLOAD_MODE_P2P
         if (!wantP2p || fsId.isBlank()) {
             return@withContext cdn
@@ -480,14 +501,8 @@ suspend fun listShare(surl: String, sekey: String, dir: String, cookie: String, 
             serverTime = info.timestamp,
             devuid = devuid,
             deviceId = deviceId,
-            cdnUrls = info.urls
-                .asSequence()
-                .filter { it.encrypt == 0 && it.url.startsWith("https://", ignoreCase = true) }
-                .sortedBy { it.rank }
-                .map { it.url }
-                .distinct()
-                .take(3)
-                .toList()
+            // P2P 补齐源必须是明文：加密候选交给普通 HTTP 下载器会写进密文
+            cdnUrls = info.plainCdnUrls(3)
         ).toUrl()
     }
 
@@ -571,7 +586,6 @@ suspend fun listShare(surl: String, sekey: String, dir: String, cookie: String, 
                 )
             }
         }
-        val rankParam = json.optJSONObject("rank_param")
         val primaryKey = json.optJSONObject("encrypt_key")?.let(BaiduEncryptKey::fromJson)
         val keyList = buildList {
             val array = json.optJSONArray("encrypt_key_list")
@@ -592,9 +606,7 @@ suspend fun listShare(surl: String, sekey: String, dir: String, cookie: String, 
             encryptKey = primaryKey,
             encryptKeyList = keyList,
             sl = json.optLong("sl", 120L),
-            fsl = json.optLong("fsl", -1L),
-            maxContinuousFailure = rankParam?.optInt("max_continuous_failure", 5) ?: 5,
-            bakRankSliceNum = rankParam?.optInt("bak_rank_slice_num", 30) ?: 30
+            fsl = json.optLong("fsl", -1L)
         )
     }
 

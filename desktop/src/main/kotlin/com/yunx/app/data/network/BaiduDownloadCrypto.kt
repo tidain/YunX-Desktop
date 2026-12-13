@@ -35,7 +35,13 @@ import kotlin.math.min
  */
 object BaiduDownloadCrypto {
 
-    /** 本版本 kernel.dll 的固定 psign 后缀。 */
+    /**
+     * 官方客户端里硬编码的 psign 后缀常量。
+     *
+     * 它只是客户端协议实现的一部分（每次 locatedownload 都要拼它算签名），不是证书、
+     * 授权码或分发密钥，因此与官方/上游 Android 版一样直接内置；也是唯一需要随客户端
+     * 版本升级同步替换的值。维护者评审提出过合规疑虑，是否保留由维护者最终确认。
+     */
     const val PSIGN_SK = "P7Fs7XWt0G1G0ZqmSVAXfYqt4K87xWnz"
 
     /** Seed 请求命令；响应命令是 [SEED_CMD_RESPONSE]。 */
@@ -168,8 +174,11 @@ object BaiduDownloadCrypto {
     /**
      * locatedownload psign：按 key 字典序只拼 value，再两级 MD5。
      * 传入的 value 必须是最终 URL 中已经百分号编码的形态。
+     *
+     * [psignSk] 默认取 [PSIGN_SK]（官方客户端内置常量）；显式传入只用于测试与协议对照。
      */
     fun makePsign(params: Map<String, String>, psignSk: String = PSIGN_SK): String {
+        require(psignSk.isNotBlank()) { "locatedownload 签名密钥不能为空" }
         val data = params.entries
             .asSequence()
             .filter { it.key != "psign" }

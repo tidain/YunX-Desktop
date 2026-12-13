@@ -18,18 +18,21 @@ class BaiduAccountRepository(
     private val api: BaiduApi
 ) {
 
-    /** 旧版本缺少 STOKEN 的中间态记录不作为可用登录；按主账号优先选择下一条完整凭证。 */
+    /**
+     * 只要有 BDUSS 就认为这条记录仍是登录态（见 [BaiduConstants.hasLoginCookie]）。
+     * ★ 不在这里强制 STOKEN：旧版本只存了 BDUSS 的账号会因加严被静默登出（评审意见）。
+     */
     fun observeAccount(): Flow<BaiduAccountEntity?> = dao.observeAccounts().map { accounts ->
-        accounts.firstOrNull { BaiduConstants.isValidCookie(it.cookie) }
+        accounts.firstOrNull { BaiduConstants.hasLoginCookie(it.cookie) }
     }
 
     suspend fun getAccount(): BaiduAccountEntity? =
-        dao.getAccounts().firstOrNull { BaiduConstants.isValidCookie(it.cookie) }
+        dao.getAccounts().firstOrNull { BaiduConstants.hasLoginCookie(it.cookie) }
 
     /** 该平台全部账号可用的凭证（主账号在前）：多账号下载（实验性 C1）轮换取链用 */
     suspend fun allCredentials(): List<String> =
         dao.getAccounts().map { BaiduConstants.sanitizeCookie(it.cookie) }
-            .filter { BaiduConstants.isValidCookie(it) }
+            .filter { BaiduConstants.hasLoginCookie(it) }
 
     /** 退出登录：清理 JCEF Cookie + 清除本地记录 + 清空 bdstoken 缓存 */
     suspend fun logoutBaidu() {
@@ -39,12 +42,12 @@ class BaiduAccountRepository(
     }
 
     /**
-     * BDUSS + STOKEN 完整且服务端校验通过后才保存，避免中间态 Cookie 被当成成功登录。
+     * 有 BDUSS 且服务端校验（gettemplatevariable）通过后才保存，避免中间态 Cookie 被当成成功登录。
      * 校验通过后清空 bdstoken 缓存，避免旧账号的 bdstoken 跨账号复用导致 errno=-6。
      */
     suspend fun saveBaiduAccount(cookie: String, newAccount: Boolean = false): Boolean {
         val cleaned = BaiduConstants.sanitizeCookie(cookie)
-        if (!BaiduConstants.isValidCookie(cleaned)) return false
+        if (!BaiduConstants.hasLoginCookie(cleaned)) return false
         api.clearSessionCache()
         val nickname = api.fetchNickname(cleaned) ?: return false
         // 重新登录时仍覆盖原始主账号，保留旧记录的备注和主账号标记。

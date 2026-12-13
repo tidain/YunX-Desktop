@@ -3708,7 +3708,10 @@ class DownloadManager(
         speedRecorder.onBytes(initial)
         dao.updateProgress(id, DownloadTaskEntity.STATUS_DOWNLOADING, initial, total)
         _stats.update { it + (id to DownloadStats(0L, -1L, actualWorkers)) }
-        taskPartDigests[id] = ConcurrentHashMap()
+        // 分片级校验：P2P 每片写入时算 SHA-256（POP 的 Content-Crc 只覆盖 1 MiB 分片，
+        // 服务端不下发时整条链路只剩大小校验），合并阶段逐片重算比对，见 [finishDownload]。
+        val partDigests = ConcurrentHashMap<String, String>()
+        taskPartDigests[id] = partDigests
         DownloadDebugLog.record(
             id, "百度 P2P",
             "并发=$actualWorkers 分片数=$chunkCount 每片=$chunkSize 总大小=$total 已有=$initial"
@@ -3735,7 +3738,11 @@ class DownloadManager(
                             inflightLimiter.withPermit {
                                 val start = index.toLong() * chunkSize
                                 val end = start + minOf(chunkSize, total - start) - 1L
-                                downloaderP2p.downloadRange(spec, session, start, end, part, onProgress)
+                                // 返回整片摘要（含续传前缀）：登记到本任务的分片摘要表
+                                val digest = downloaderP2p.downloadRange(
+                                    spec, session, start, end, part, onProgress
+                                )
+                                partDigests[part.name] = digest
                             }
                         }
                     }

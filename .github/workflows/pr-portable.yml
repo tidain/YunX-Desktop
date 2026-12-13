@@ -55,7 +55,9 @@ jobs:
         run: .\portable-package.ps1
 
       - name: 打包为 zip
-        shell: powershell
+        # 用 pwsh：内联脚本由 runner 写成无 BOM 的 UTF-8，Windows PowerShell 5.1 会按 ANSI
+        # 解析导致中文乱码、ParserError；pwsh 默认按 UTF-8 读取。
+        shell: pwsh
         run: |
           $name = "YunX-Desktop-portable-${{ github.event.pull_request.number || github.run_number }}"
           # 进入 release 目录再打包，使 zip 根目录直接是 YunX-Desktop\（解开即可双击 exe）

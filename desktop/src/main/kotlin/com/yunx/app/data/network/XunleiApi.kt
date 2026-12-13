@@ -5,6 +5,7 @@ import com.yunx.app.data.network.model.QuotaInfo
 import com.yunx.app.data.network.model.ShareExpire
 import com.yunx.app.data.network.model.ShareFile
 import com.yunx.app.data.network.model.ShareInfo
+import com.yunx.app.util.Log
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -428,24 +429,67 @@ class XunleiApi(
 
     // ---------- Pan ----------
 
-    /** 文件列表（个人网盘，parent_id 为空=根目录） */
+    /** 个人网盘单页文件列表（parent_id 为空=根目录）；返回 (本页文件, 下一页游标 or 空串=末页) */
+    private suspend fun getFilesPage(
+        parentId: String,
+        accessToken: String,
+        deviceId: String,
+        captchaToken: String,
+        pageToken: String
+    ): XunleiFilePage = withContext(Dispatchers.IO) {
+        val filters = java.net.URLEncoder.encode("""{"trashed":{"eq":false}}""", "UTF-8")
+        val url = buildString {
+            append(XunleiConstants.FILES_URL)
+            append("?parent_id=").append(parentId)
+            append("&page_token=").append(java.net.URLEncoder.encode(pageToken, "UTF-8"))
+            append("&limit=100&with_audit=true&filters=").append(filters)
+        }
+        panCall(captchaToken, deviceId, "GET:/drive/v1/files", { t ->
+            panRequest(url, accessToken, deviceId, t)
+        }) { data ->
+            val files = data.optJSONArray("files")?.let(::parseFileArray) ?: emptyList()
+            // 空串 = 末页（接口约定）；服务端不返回该字段时也按末页处理
+            val next = data.optString("next_page_token").takeIf { it.isNotBlank() } ?: ""
+            XunleiFilePage(files, next)
+        }
+    }
+
+    /**
+     * 文件列表（个人网盘，parent_id 为空=根目录）。
+     *
+     * ★ 必须翻页：服务端单页最多返回 `limit` 条，并以 `next_page_token` 给出下一页游标。
+     * 只取首屏会让「单目录数百个文件」永远只看得到首屏那几十项，目录浏览、全选、
+     * 整个文件夹下载全部被截断。翻页收敛在 API 层，调用方无需感知。
+     */
     suspend fun getFiles(
         parentId: String,
         accessToken: String,
         deviceId: String,
         captchaToken: String
-    ): List<ShareFile>? = withContext(Dispatchers.IO) {
-        val filters = java.net.URLEncoder.encode("""{"trashed":{"eq":false}}""", "UTF-8")
-        val url = buildString {
-            append(XunleiConstants.FILES_URL)
-            append("?parent_id=").append(parentId)
-            append("&page_token=&limit=50&with_audit=true&filters=").append(filters)
+    ): List<ShareFile>? {
+        val all = mutableListOf<ShareFile>()
+        val seenFids = HashSet<String>()
+        var pageToken = ""
+        var pages = 0
+        // 只用 next_page_token 判定是否还有下一页：整页重复不等于末页
+        // （翻页期间目录变动 / 服务端过滤都可能让某页内容与上一页重合）
+        while (pages < MAX_FILE_PAGES) {
+            val page = getFilesPage(parentId, accessToken, deviceId, captchaToken, pageToken)
+            for (file in page.files) {
+                // 按 fid 去重，防服务端跨页重复返回同一条；缺 id 的异常数据保留，不能互相覆盖
+                if (file.fid.isNotBlank() && !seenFids.add(file.fid)) continue
+                all += file
+            }
+            pages++
+            pageToken = page.nextPageToken
+            if (pageToken.isBlank()) break
         }
-        panCall(captchaToken, deviceId, "GET:/drive/v1/files", { t ->
-            panRequest(url, accessToken, deviceId, t)
-        }) { data ->
-            data.optJSONArray("files")?.let(::parseFileArray) ?: emptyList()
+        // 触顶仍有游标：目录还没翻完，只返回了已拉到的部分。
+        // 与安卓上游一致按上限截断（抛异常会让超大目录整个打不开），这里只记日志便于排查。
+        if (pages >= MAX_FILE_PAGES && pageToken.isNotBlank()) {
+            Log.w(TAG, "目录 $parentId 达到 $MAX_FILE_PAGES 页翻页上限，仍有后续游标，已截断")
         }
+        return all.ifEmpty { null }
     }
 
     /** 创建文件夹（个人网盘），返回新文件夹 id */
@@ -1084,6 +1128,14 @@ class XunleiApi(
     }
 
     companion object {
+        private const val TAG = "YunX-Xunlei"
+
+        /**
+         * 个人网盘列表翻页上限：100 页 × 100 条 = 1 万项封顶。
+         * 服务端异常时必须能停下来，不能无限翻页；触顶会记 W 日志。
+         */
+        private const val MAX_FILE_PAGES = 100
+
         /** 设备 ID：动态生成的设备指纹（进程启动时由 Application 初始化并持久化） */
         fun newDeviceId(): String = XunleiDeviceFingerprint.deviceId()
 

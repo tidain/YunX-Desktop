@@ -19,6 +19,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.net.URI
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.text.SimpleDateFormat
@@ -29,6 +30,21 @@ import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 import java.io.ByteArrayInputStream
 import java.util.zip.GZIPInputStream
+
+/** 服务端签发的分片地址只允许 HTTPS 且落在 139 或已知对象存储域名下。 */
+internal fun isAllowedC139UploadUrl(url: String): Boolean {
+    val uri = runCatching { URI(url) }.getOrNull() ?: return false
+    if (uri.scheme != "https" || uri.userInfo != null) return false
+    val host = uri.host?.lowercase(Locale.ROOT)?.trimEnd('.') ?: return false
+    return C139_UPLOAD_HOST_SUFFIXES.any { host == it || host.endsWith(".$it") }
+}
+
+private val C139_UPLOAD_HOST_SUFFIXES = listOf(
+    "139.com",
+    "10086.cn",
+    "myhuaweicloud.com",
+    "huaweicloud.com"
+)
 
 /**
  * 139 网盘 API 封装（OkHttp）。
@@ -841,6 +857,9 @@ class C139Api(
                 }
                 val url = part.optString("uploadUrl")
                 if (url.isBlank()) throw IllegalStateException("移动云盘未返回上传地址")
+                if (!isAllowedC139UploadUrl(url)) {
+                    throw IllegalStateException("移动云盘返回的上传地址不受信任")
+                }
                 val start = index * partSize
                 val response = io.send(
                     url = url,

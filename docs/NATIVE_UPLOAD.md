@@ -27,6 +27,8 @@
 - 准备、哈希、传输和网盘确认均占用并发名额。实际正在发送数据的文件数可能小于配置值；单个文件内部仍按平台协议顺序传输分片。
 - 普通文件失败后继续处理其他项目。明确的账号缺失、已知失效或账号切换会停止新任务；上传期间限制该平台账号切换、添加和退出。
 - 取消会中止队列及跟踪中的 HTTP 请求，退出程序也会请求取消。已经创建的目录和已经保存的文件不会回滚。
+- 上传队列只保存在内存中；退出或重启后未完成项目不会恢复，界面会明确提示需要重新选择文件。
+- 百度预上传所需的整文件、首 256 KiB 和每 4 MiB 分片 MD5 在一次顺序读取中完成；139 仅接受 HTTPS 且域名在白名单内的分片上传地址。
 
 ## 进度、速度与预计时间
 
@@ -66,7 +68,7 @@
 
 本提交的上传核心来自修改版提交 `7a77c87858bc378c61e5547af2078e5186f5b7d2`。该源码此前完成 `:desktop:jar` 和 `:desktop:compileTestKotlin` 编译；编译测试源码不等于执行测试。
 
-整理本次上游提交时保留原有应用身份，省去修改版专属链接及安装配置，重新编写本文档。只进行差异和静态核对，未在整理后的分支重新构建，未运行测试、启动程序或使用真实网盘账号上传。
+整理本次上游提交时保留原有应用身份，省去修改版专属链接及安装配置，重新编写本文档。分支已 rebase 到上游 `main`，并通过 `:desktop:compileKotlin`、`:desktop:compileTestKotlin` 和 `:desktop:testInProcess`；`testInProcess` 共 170 项测试通过。尚未构建安装包、启动应用或使用真实网盘账号上传。
 
 新增测试源码涉及本地选择、状态、摘要签名、I/O、上传协议及队列重试边界。以下项目仍需维护者或使用者在实际环境验收：
 
@@ -78,4 +80,4 @@
 
 ## 来源与许可
 
-桌面基线为 [tidain/YunX-Desktop](https://github.com/tidain/YunX-Desktop) 的 `00a030f778a65840e9be65baecb15497a94b04ec`；上传协议和公共实现参考 [CYQawa/YunX](https://github.com/CYQawa/YunX) 的 `cc9afe24c9409b239c361263b976f7aad77d1d9e`，将 Android URI/SAF 适配为 JVM 文件流，保留相应版权声明，继续遵循仓库的 AGPL-3.0 许可。
+桌面基线为 [tidain/YunX-Desktop](https://github.com/tidain/YunX-Desktop) 的 `b8d371d61cdc2f68e74bf77143648711a90719ce`；上传协议和公共实现参考 [CYQawa/YunX](https://github.com/CYQawa/YunX) 的 `cc9afe24c9409b239c361263b976f7aad77d1d9e`，将 Android URI/SAF 适配为 JVM 文件流，保留相应版权声明，继续遵循仓库的 AGPL-3.0 许可。

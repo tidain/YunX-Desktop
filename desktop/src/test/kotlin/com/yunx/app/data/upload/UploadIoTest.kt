@@ -65,6 +65,25 @@ class UploadIoTest {
         assertEquals(UploadIo.hex(expected), io.digest("MD5", 2, 7))
     }
 
+    @Test fun `一次读取同时得到整文件头部和分块摘要`() {
+        val file = source("0123456789".toByteArray())
+        val io = UploadIo(file, ::client) { _, _ -> }
+        val result = io.digestChunked("MD5", chunkSize = 4, headSize = 3)
+        assertEquals(io.digest("MD5"), result.whole)
+        assertEquals(io.digest("MD5", 0, 3), result.head)
+        assertEquals(
+            listOf(io.digest("MD5", 0, 4), io.digest("MD5", 4, 8), io.digest("MD5", 8, 10)),
+            result.chunks
+        )
+    }
+
+    @Test fun `一次性文本请求体拒绝自动重试`() {
+        val io = UploadIo(source(), ::client) { _, _ -> }
+        assertThrows(IllegalArgumentException::class.java) {
+            io.send("https://example.com/control", method = "POST", body = "x", retries = 1)
+        }
+    }
+
     @Test fun `二进制分片长度准确且只发送目标区间`() {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody("OK"))

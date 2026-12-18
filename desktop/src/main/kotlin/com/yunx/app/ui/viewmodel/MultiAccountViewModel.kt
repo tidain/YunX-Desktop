@@ -61,8 +61,9 @@ class MultiAccountViewModel(
      *   旧实现在点击时同步等 3 秒，正好卡死回调泵，表现为「加第二个账号时登录页打不开」。
      */
     suspend fun prepareAddAccount(platform: String) {
-        UploadSessions.requireIdle(platform)
-        CookieCleaner.clearCookiesAndWait(webDomains(platform))
+        UploadSessions.changeAccount(platform) {
+            CookieCleaner.clearCookiesAndWait(webDomains(platform))
+        }
     }
 
     /**

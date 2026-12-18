@@ -655,7 +655,7 @@ suspend fun listShare(surl: String, sekey: String, dir: String, cookie: String, 
     /**
      * 上传一个文件到 [parentPath] 目录（百度按**绝对路径**而不是 fid），返回 fs_id。
      *
-     * 流程：整文件/每 4 MiB 分片/前 256 KiB 的 MD5 一次读全 → `api/precreate`（带上一版块哈希，
+     * 流程：一次顺序读取同时算出整文件/每 4 MiB 分片/前 256 KiB 的 MD5 → `api/precreate`（带上一版块哈希，
      * 命中秒传时 `return_type=2` 直接结束）→ `d.pcs.baidu.com` 取上传节点 →
      * 逐个分片 POST `superfile2`（每片回 md5，要与本地算的一致）→ `api/create?a=commit` 合并。
      *
@@ -675,13 +675,8 @@ suspend fun listShare(surl: String, sekey: String, dir: String, cookie: String, 
         val path = parentPath.trimEnd('/') + "/" + file.name
         val chunkSize = 4L * 1024 * 1024
         val count = maxOf(1L, (file.size + chunkSize - 1) / chunkSize)
-        val blocks = (0 until count).map { index ->
-            io.digest(
-                "MD5",
-                index * chunkSize,
-                minOf(file.size, (index + 1) * chunkSize)
-            )
-        }
+        val digests = io.digestChunked("MD5", chunkSize, 256L * 1024)
+        val blocks = digests.chunks
         val blockJson = JSONArray(blocks).toString()
         val params = "channel=chunlei&web=1&app_id=${BaiduConstants.APP_ID}&clienttype=0&bdstoken=$bdstoken"
         val preBody = buildString {
@@ -689,8 +684,8 @@ suspend fun listShare(surl: String, sekey: String, dir: String, cookie: String, 
             append("&isdir=0&size=").append(file.size)
             append("&autoinit=1&rtype=0")
             append("&block_list=").append(urlEncode(blockJson))
-            append("&content-md5=").append(io.digest("MD5"))
-            append("&slice-md5=").append(io.digest("MD5", 0, minOf(file.size, 256L * 1024)))
+            append("&content-md5=").append(digests.whole)
+            append("&slice-md5=").append(digests.head)
         }
         val pre = executeJson(
             Request.Builder()

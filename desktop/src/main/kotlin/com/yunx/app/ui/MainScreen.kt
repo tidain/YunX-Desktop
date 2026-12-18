@@ -95,6 +95,7 @@ import com.yunx.app.data.download.VideoDownloads
 import com.yunx.app.data.update.UpdateChecker
 import com.yunx.app.data.db.DownloadTaskEntity
 import com.yunx.app.data.prefs.SettingsRepository
+import com.yunx.app.data.upload.UploadSessionBusyException
 import com.yunx.app.ui.components.CloseChoice
 import com.yunx.app.ui.components.CloseConfirmDialog
 import com.yunx.app.ui.SnackbarController
@@ -454,14 +455,15 @@ fun MainScreen(
      */
     val onAddAccount: (String) -> Unit = { platform ->
         scope.launch {
-            if (com.yunx.app.data.upload.UploadSessions.isActive(platform)) {
-                SnackbarController.show("该网盘正在上传，请完成或取消上传后再添加账号")
-                return@launch
-            }
             // ★ 清登录态失败也必须继续打开登录页：不然用户看到的就是「点了添加账号没有任何反应」
             val startedAt = System.currentTimeMillis()
-            runCatching { multiAccountViewModel.prepareAddAccount(platform) }
-                .onFailure { Log.w(TAG, "prepareAddAccount($platform) 失败：${it.message}") }
+            val prepared = runCatching { multiAccountViewModel.prepareAddAccount(platform) }
+            val failure = prepared.exceptionOrNull()
+            if (failure is UploadSessionBusyException) {
+                SnackbarController.show(failure.message ?: "该网盘正在上传，请完成或取消上传后再添加账号")
+                return@launch
+            }
+            failure?.let { Log.w(TAG, "prepareAddAccount($platform) 失败：${it.message}") }
             Log.d(TAG, "onAddAccount: platform=$platform 清登录态耗时=${System.currentTimeMillis() - startedAt}ms")
             when (platform) {
                 DownloadPlatform.QUARK -> { viewModel.beginAddAccount(); showQuarkLogin = true }

@@ -41,10 +41,13 @@ data class UploadSelection(val files: List<UploadCandidate>, val notice: String?
                 else selected[path] = UploadCandidate(path.toFile(), if (attrs.isDirectory) 0L else attrs.size(), parents, attrs.isDirectory)
             }
             // 同时选择父子目录时先处理父目录，保留完整层级并按本地路径去重。
-            for (file in incoming.distinctBy { it.toPath().toAbsolutePath().normalize() }.sortedBy { it.toPath().toAbsolutePath().nameCount }) {
+            val normalizedIncoming = incoming.map { it.toPath().toAbsolutePath().normalize() }
+            val uniqueIncoming = normalizedIncoming.distinct()
+            duplicates += normalizedIncoming.size - uniqueIncoming.size
+            for (path in uniqueIncoming.sortedBy { it.nameCount }) {
                 checkpoint()
                 try {
-                    val root = file.toPath().toRealPath(NOFOLLOW_LINKS)
+                    val root = path.toRealPath(NOFOLLOW_LINKS)
                     if (root.fileName == null) { invalid++; continue }
                     val attributes = Files.readAttributes(root, BasicFileAttributes::class.java, NOFOLLOW_LINKS)
                     val rootParents = selected[root.parent]?.takeIf { it.isDirectory }

@@ -78,9 +78,9 @@ class UploadApiTest {
             when {
                 request.url.encodedPath.endsWith("/hcy/file/create") -> {
                     assertEquals("folder", JSONObject(body).getString("parentFileId"))
-                    """{"code":"0000","data":{"fileId":"139-file","uploadId":"upload","partInfos":[{"partNumber":1,"uploadUrl":"https://storage.test/part"}]}}"""
+                    """{"code":"0000","data":{"fileId":"139-file","uploadId":"upload","partInfos":[{"partNumber":1,"uploadUrl":"https://upload.yun.139.com/part"}]}}"""
                 }
-                request.url.host == "storage.test" -> {
+                request.url.host == "upload.yun.139.com" -> {
                     assertEquals("abc", body)
                     assertNull(request.header("Authorization"))
                     assertNull(request.header("mcloud-sign"))
@@ -92,6 +92,21 @@ class UploadApiTest {
         }
         assertEquals("139-file", C139Api { http }.upload(io(file, http), file, "folder", "authorization=Basic test"))
         assertTrue(paths.last().endsWith("/complete"))
+    }
+
+    @Test fun `139拒绝非白名单上传地址`() = runBlocking {
+        val file = file()
+        val http = client { request, _ ->
+            when {
+                request.url.encodedPath.endsWith("/hcy/file/create") ->
+                    """{"code":"0000","data":{"fileId":"139-file","uploadId":"upload","partInfos":[{"partNumber":1,"uploadUrl":"https://evil.test/part"}]}}"""
+                else -> error("不应向非白名单地址发送上传请求")
+            }
+        }
+        expectFailure { C139Api { http }.upload(io(file, http), file, "folder", "authorization=Basic test") }
+        assertTrue(isAllowedC139UploadUrl("https://obs.cn-south-1.myhuaweicloud.com/part"))
+        assertFalse(isAllowedC139UploadUrl("http://upload.yun.139.com/part"))
+        assertFalse(isAllowedC139UploadUrl("https://yun.139.com.evil.test/part"))
     }
 
     @Test fun `123有UploadId时优先预签名地址并用v2合并`() = runBlocking {

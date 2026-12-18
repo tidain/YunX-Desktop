@@ -92,6 +92,11 @@ fun UploadProgressDialog(
                         p.canRetry -> "可仅重试失败文件；若上次确认中断，请先检查网盘是否已保存，避免重复上传。"
                         else -> "已取消的文件需重新选择；已保存的文件不会撤回。"
                     }, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    if (!p.finished) Text(
+                        "上传队列仅保留在本次运行内，退出或重启后不会恢复，需要继续时请重新选择文件。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
         },

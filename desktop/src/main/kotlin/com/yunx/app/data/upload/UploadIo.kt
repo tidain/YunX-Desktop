@@ -60,6 +60,13 @@ data class UploadResponse(val code: Int, val headers: Headers, val body: String)
             ?: fallback
 }
 
+/** 一次顺序读取同时算出的摘要：整文件、头部区间与按固定大小切分的各块。 */
+data class ChunkedDigests(
+    val whole: String,
+    val head: String,
+    val chunks: List<String>
+)
+
 /**
  * 一次文件上传的 I/O 引擎：把「本地文件 + OkHttp」包成各家协议都能直接用的小工具。
  *
@@ -154,6 +161,52 @@ class UploadIo(
     }
 
     /**
+     * 只读一遍文件，同时算出整文件、头部区间和按 [chunkSize] 切分的摘要。
+     *
+     * 百度预上传需要整文件 MD5、前 256 KiB 的 slice MD5 和每 4 MiB 分片 MD5；
+     * 分三次调用 [digest] 会把大文件重复读三遍，这里合并为一次顺序读取。
+     */
+    fun digestChunked(algorithm: String, chunkSize: Long, headSize: Long): ChunkedDigests {
+        require(chunkSize > 0) { "分块大小必须大于 0" }
+        require(headSize >= 0) { "头部摘要大小不能为负数" }
+        val wholeDigest = MessageDigest.getInstance(algorithm)
+        val headDigest = MessageDigest.getInstance(algorithm)
+        var chunkDigest = MessageDigest.getInstance(algorithm)
+        val chunks = ArrayList<String>()
+        var chunkRemaining = chunkSize
+        var read = 0L
+        file.open().use { input ->
+            val buffer = ByteArray(IO_BUFFER)
+            while (true) {
+                alive()
+                val count = input.read(buffer)
+                if (count < 0) break
+                wholeDigest.update(buffer, 0, count)
+                val headCount = minOf(count.toLong(), (headSize - read).coerceAtLeast(0L)).toInt()
+                if (headCount > 0) headDigest.update(buffer, 0, headCount)
+                var offset = 0
+                while (offset < count) {
+                    val take = minOf((count - offset).toLong(), chunkRemaining).toInt()
+                    chunkDigest.update(buffer, offset, take)
+                    offset += take
+                    chunkRemaining -= take
+                    if (chunkRemaining == 0L) {
+                        chunks += hex(chunkDigest.digest())
+                        chunkDigest = MessageDigest.getInstance(algorithm)
+                        chunkRemaining = chunkSize
+                    }
+                }
+                read += count
+                progress(UploadPhase.PREPARING, read)
+            }
+        }
+        file.verifyUnchanged()
+        if (read != file.size) throw IOException("读取本地文件不完整，请重新选择")
+        if (chunkRemaining != chunkSize) chunks += hex(chunkDigest.digest())
+        return ChunkedDigests(hex(wholeDigest.digest()), hex(headDigest.digest()), chunks)
+    }
+
+    /**
      * 发一次请求。
      *
      * @param body 非空时直接发这段文本（XML 合并等），此时不读本地文件
@@ -174,6 +227,9 @@ class UploadIo(
         body: String? = null,
         retries: Int = 0
     ): UploadResponse {
+        require(retries == 0 || body == null) {
+            "文本请求体是一次性的，不能启用自动重试"
+        }
         val boundary = if (fields.isEmpty() || body != null) null else "----YunXUpload${System.nanoTime()}"
         val mediaType = contentType?.toMediaType()
         val requestBody: RequestBody = when {

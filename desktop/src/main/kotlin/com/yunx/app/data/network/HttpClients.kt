@@ -132,7 +132,6 @@ object HttpClients {
             .retryOnConnectionFailure(true)
             .protocols(currentProtocols())
             // 诊断模式：记方法/脱敏 URL/状态码/耗时，非 200/206 才带 body 摘要（关着时首行短路，零开销）
-            .addInterceptor(UploadRequestInterceptor())
             .addInterceptor(DiagnosticNetworkInterceptor())
             .apply {
                 // 配置了有效代理时注入；否则保持默认直连，行为与改动前完全一致

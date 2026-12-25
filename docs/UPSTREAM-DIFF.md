@@ -453,6 +453,7 @@
 | 打包后一点预览就提示「该视频暂时无法在线预览」 | jlink 运行时镜像缺 `jdk.httpserver`，`com.sun.net.httpserver.HttpServer` 加载即 `NoClassDefFoundError`，回环代理起不来 | `portable-package.ps1` 与 `build.gradle.kts` 的模块清单补 `jdk.httpserver` |
 | 补完模块后播放报 `ERROR_MEDIA_INVALID` | `LoopbackMediaProxy` 用 `resp.body.contentLength()` 取长度；OkHttp 的 HEAD 响应 body 为空（=0），于是对 HEAD 回了 `Content-Length: 0`，GStreamer 据此判定媒体为空 → 无效媒体 | 长度改为优先取上游 `Content-Length` 响应头。实测同一 B 站 durl：修复前 `ERROR_MEDIA_INVALID`，修复后 `READY duration=212394ms` 并正常播放 |
 | 打包后播放器直接初始化失败 `jdk/swing/interop/SwingInterOpUtils` | javafx.swing 的 `module-info` 要求 `jdk.unsupported.desktop`，jlink 同样探测不到 | 模块清单补 `jdk.unsupported.desktop` |
+| 闪屏后无主窗口、单实例进程残留（#162） | 用户 `~/.accessibility.properties` 启用 `AccessBridge` 时 AWT 会加载 `com.sun.java.accessibility.AccessBridge`，jlink 运行时缺 `jdk.accessibility` → 启动即 `ClassNotFoundException` | 模块清单补 `jdk.accessibility` |
 
 ### 9.16 本次对齐（上游 `4bd22e4` / #206）
 

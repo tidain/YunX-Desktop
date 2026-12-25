@@ -23,29 +23,24 @@ import com.yunx.app.data.security.CredentialCipher
 import com.yunx.app.data.security.FileCredentialCipher
 
 /**
- * 下载页右键「复制直链」实际复制的值。
- *
- * 百度 P2P 任务的 `download_task.url` 在库里是 `baidu-p2p://` + 密文（见 [DownloadManager] 的
- * encodeTaskUrl）。复制时必须先解密回**明文快照**：
- * - 复制密文没有任何用处（换台机器/换个入口都解不开）；
- * - 明文快照本身就能表达整条任务（fgid/uid/加密 key/明文 CDN 候选），
- *   快照里的分片解密密钥按作者意见保留，允许随快照一起复制；
- * - 解不开（凭证密钥失效 / 数据损坏）时退回原始值，保证复制动作始终有结果。
+ * 百度 P2P 快照可能包含分片解密密钥，仅在用户确认复制后解密。
+ * 无法解密或解析时返回 null，避免把无效快照写入剪贴板。
  */
 object BaiduP2pTaskUrl {
 
     /** 与 [DownloadManager.encodeTaskUrl] 写库时使用的 AAD 必须一致 */
     private const val PURPOSE = "download.baiduP2p"
 
-    fun copyableTaskUrl(storedUrl: String): String = resolve(storedUrl, FileCredentialCipher())
+    fun copyableTaskUrl(storedUrl: String): String? = resolve(storedUrl, FileCredentialCipher())
 
     /** 测试可注入假 cipher；生产入口是 [copyableTaskUrl]。 */
-    internal fun resolve(storedUrl: String, cipher: CredentialCipher): String {
+    internal fun resolve(storedUrl: String, cipher: CredentialCipher): String? {
         if (!BaiduP2pSpec.isP2p(storedUrl)) return storedUrl
         val payload = storedUrl.removePrefix(BaiduP2pSpec.PREFIX)
-        if (!cipher.isEncrypted(payload)) return storedUrl
-        val decrypted = runCatching { cipher.decrypt(payload, PURPOSE) }.getOrNull()
-            ?: return storedUrl
-        return BaiduP2pSpec.PREFIX + decrypted
+        val snapshot = if (cipher.isEncrypted(payload)) {
+            val decrypted = runCatching { cipher.decrypt(payload, PURPOSE) }.getOrNull() ?: return null
+            BaiduP2pSpec.PREFIX + decrypted
+        } else storedUrl
+        return snapshot.takeIf { BaiduP2pSpec.decode(it) != null }
     }
 }

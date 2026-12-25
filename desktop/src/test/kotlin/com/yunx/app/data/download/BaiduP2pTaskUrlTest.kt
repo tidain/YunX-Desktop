@@ -3,15 +3,12 @@ package com.yunx.app.data.download
 import com.yunx.app.data.network.BaiduP2pSpec
 import com.yunx.app.data.security.CredentialCipher
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * 下载页右键「复制直链」：普通任务原样复制，百度 P2P 任务复制**明文快照**。
- *
- * 回归背景：P2P 任务在库里存的是 `baidu-p2p://` + 密文，旧实现直接把密文复制出去，
- * 粘到别处解不开，表现为「右键复制直链无效」。
+ * 仅允许复制可解析的百度 P2P 快照，普通任务保留原始地址。
  */
 class BaiduP2pTaskUrlTest {
 
@@ -49,7 +46,7 @@ class BaiduP2pTaskUrlTest {
     fun normalUrlIsCopiedAsIs() {
         val url = "https://d.pcdd.baidu.com/file/abc"
         assertEquals(url, BaiduP2pTaskUrl.resolve(url, FakeCipher()))
-        assertEquals(url, BaiduP2pTaskUrl.copyableTaskUrl(url).takeIf { !it.startsWith("baidu-p2p://") })
+        assertEquals(url, BaiduP2pTaskUrl.copyableTaskUrl(url))
     }
 
     @Test
@@ -58,7 +55,7 @@ class BaiduP2pTaskUrlTest {
         val cipher = FakeCipher()
         val stored = storedFrom(plain, cipher)
 
-        val copied = BaiduP2pTaskUrl.resolve(stored, cipher)
+        val copied = requireNotNull(BaiduP2pTaskUrl.resolve(stored, cipher))
 
         // 复制出来的是明文快照（不是密文），并且能再次解码成同一条任务
         assertEquals(plain, copied)
@@ -78,16 +75,22 @@ class BaiduP2pTaskUrlTest {
     }
 
     @Test
-    fun decryptFailureStillReturnsSomething() {
-        val plain = specUrl()
-        val stored = storedFrom(plain, FakeCipher(failDecrypt = true))
-        // 密钥失效时退回原始存储值，保证「复制」这个动作始终有结果
-        assertEquals(stored, BaiduP2pTaskUrl.resolve(stored, FakeCipher(failDecrypt = true)))
+    fun decryptFailureDoesNotExposeCiphertext() {
+        val cipher = FakeCipher(failDecrypt = true)
+        assertNull(BaiduP2pTaskUrl.resolve(storedFrom(specUrl(), cipher), cipher))
+    }
+
+    @Test
+    fun malformedSnapshotsAreNotCopied() {
+        val cipher = FakeCipher()
+        val invalid = BaiduP2pSpec.PREFIX + "invalid"
+        assertNull(BaiduP2pTaskUrl.resolve(invalid, cipher))
+        assertNull(BaiduP2pTaskUrl.resolve(storedFrom(invalid, cipher), cipher))
     }
 
     @Test
     fun blankUrlStaysEmpty() {
         assertEquals("", BaiduP2pTaskUrl.resolve("", FakeCipher()))
-        assertNotNull(BaiduP2pTaskUrl.resolve(" ", FakeCipher()))
+        assertEquals(" ", BaiduP2pTaskUrl.resolve(" ", FakeCipher()))
     }
 }

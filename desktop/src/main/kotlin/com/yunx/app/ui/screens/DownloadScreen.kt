@@ -101,6 +101,7 @@ import com.yunx.app.data.download.DownloadPlatform
 import com.yunx.app.data.download.DownloadSaver
 import com.yunx.app.data.download.DownloadStats
 import com.yunx.app.data.download.P2PLink
+import com.yunx.app.data.network.BaiduP2pSpec
 import com.yunx.app.ui.SnackbarController
 import com.yunx.app.data.prefs.SettingsRepository
 import com.yunx.app.ui.components.FadeAlertDialog
@@ -886,7 +887,7 @@ private fun DownloadSubTaskRow(
     }
     // 显示相对路径（去掉顶级目录前缀，如 "A/B/b.mp4" → "B/b.mp4"）
     val displayName = task.fileName.substringAfter('/')
-    // 长按任务行弹出操作菜单（复制直链 / 重新下载 / 删除）
+    // 右键任务行弹出操作菜单
     var showMenu by remember { mutableStateOf(false) }
 
     Surface(
@@ -1021,7 +1022,6 @@ private fun DownloadSubTaskRow(
             }
         }
 
-        // 右键任务行弹出操作菜单（复制分享链接 / 复制直链 / 调试信息 / 重新下载 / 删除）
         TaskContextMenu(
             visible = showMenu,
             title = displayName,
@@ -1058,7 +1058,7 @@ private fun DownloadTaskCard(
         task.totalSize > 0 -> (task.downloadedSize.toFloat() / task.totalSize).coerceIn(0f, 1f)
         else -> 0f
     }
-    // 长按任务卡弹出操作菜单（复制直链 / 重新下载 / 删除）
+    // 右键任务卡弹出操作菜单
     var showMenu by remember { mutableStateOf(false) }
 
     Card(
@@ -1219,7 +1219,6 @@ private fun DownloadTaskCard(
             }
         }
 
-        // 右键任务卡弹出操作菜单（复制分享链接 / 复制直链 / 调试信息 / 重新下载 / 删除）
         TaskContextMenu(
             visible = showMenu,
             title = task.fileName,
@@ -1451,7 +1450,7 @@ private fun AddDownloadDialog(
 
 /**
  * 任务右键菜单（统一弹窗材质）：
- * 复制分享链接 / 复制直链 / 重新下载 / 删除任务。
+ * 百度 P2P 任务需确认后才能复制快照，普通任务直接复制直链。
  * 替代原先的 AlertDialog，遵循主仓库 FadeAlertDialog 弹窗规范
  * （在窗口内以 OverlayDialogHost 渲染，不创建原生窗口、不阻塞 UI 线程）。
  */
@@ -1467,6 +1466,8 @@ private fun TaskContextMenu(
     /** 「调试信息」入口：仅「下载调试」开关打开时非 null（见设置 → 开发调试） */
     onDebug: (() -> Unit)? = null
 ) {
+    val isBaiduP2p = BaiduP2pSpec.isP2p(directUrl)
+    var confirmSnapshot by remember(directUrl) { mutableStateOf(false) }
     FadeAlertDialog(
         visible = visible,
         onDismissRequest = onDismiss,
@@ -1488,12 +1489,17 @@ private fun TaskContextMenu(
                         SnackbarController.show("分享链接已复制")
                     }
                 }
-                // 百度 P2P 任务复制的是解密后的明文快照：快照里的分片解密密钥按作者意见保留，
-                // 复制密文没有意义（换台机器或换个入口都解不开）
-                ContextMenuRow(icon = Icons.Outlined.ContentCopy, label = "复制直链") {
+                ContextMenuRow(
+                    icon = Icons.Outlined.ContentCopy,
+                    label = if (isBaiduP2p) "复制任务快照" else "复制直链"
+                ) {
                     onDismiss()
-                    DesktopActions.copyToClipboard(BaiduP2pTaskUrl.copyableTaskUrl(directUrl))
-                    SnackbarController.show("直链已复制")
+                    if (isBaiduP2p) {
+                        confirmSnapshot = true
+                    } else {
+                        val copied = DesktopActions.copyToClipboard(directUrl)
+                        SnackbarController.show(if (copied) "直链已复制" else "无法写入剪贴板")
+                    }
                 }
                 if (onDebug != null) {
                     ContextMenuRow(icon = Icons.Outlined.BugReport, label = "调试信息") {
@@ -1516,6 +1522,32 @@ private fun TaskContextMenu(
             TextButton(onClick = onDismiss) { Text("取消") }
         }
     )
+
+    if (isBaiduP2p) {
+        FadeAlertDialog(
+            visible = confirmSnapshot,
+            onDismissRequest = { confirmSnapshot = false },
+            title = { Text("复制百度 P2P 任务快照？") },
+            text = {
+                Text("快照使用 baidu-p2p:// 格式，可能包含分片解密密钥和账号标识。复制后，其他应用可能读取剪贴板。请勿公开分享。")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmSnapshot = false
+                    val snapshot = BaiduP2pTaskUrl.copyableTaskUrl(directUrl)
+                    val message = when {
+                        snapshot == null -> "无法读取任务快照，未复制"
+                        DesktopActions.copyToClipboard(snapshot) -> "任务快照已复制"
+                        else -> "无法写入剪贴板"
+                    }
+                    SnackbarController.show(message)
+                }) { Text("确认复制") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmSnapshot = false }) { Text("取消") }
+            }
+        )
+    }
 }
 
 /** 右键菜单中的一行：图标 + 文字，左对齐，hover 时高亮 */

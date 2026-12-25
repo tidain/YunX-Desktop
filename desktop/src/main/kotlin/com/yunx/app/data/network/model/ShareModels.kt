@@ -28,7 +28,12 @@ data class ShareFile(
     val isdir: Boolean,
     val pdirFid: String,
     val fidToken: String,
-    val modifyTime: String = ""
+    val modifyTime: String = "",
+    /**
+     * 服务端原始文件 ID（如百度 `fs_id`）。仅当 [fid] 因导航需要被换成路径等标识时填写：
+     * 百度分享列表里目录的 [fid] 是分享内路径，而转存接口要求的是数字 `fs_id`（见 #104）。
+     */
+    val sourceFid: String = ""
 )
 
 /**

@@ -176,14 +176,16 @@ suspend fun listShare(surl: String, sekey: String, dir: String, cookie: String, 
                 val path = item.optString("path")
                     add(
                         ShareFile(
-                            // 目录用 path 作 fid（导航传参），文件用 fs_id（转存传参）
+                            // 目录用 path 作 fid（导航传参），文件用 fs_id（转存传参）；
+                            // 原始 fs_id 另存 sourceFid，供目录转存时使用（见 #104）
                             fid = if (isdir) path else item.optString("fs_id"),
                             fname = item.optString("server_filename"),
                             fsize = item.optLong("size"),
                             isdir = isdir,
                             pdirFid = path,
                             fidToken = "",
-                            modifyTime = item.optString("server_mtime")
+                            modifyTime = item.optString("server_mtime"),
+                            sourceFid = item.optString("fs_id")
                         )
                     )
                 }

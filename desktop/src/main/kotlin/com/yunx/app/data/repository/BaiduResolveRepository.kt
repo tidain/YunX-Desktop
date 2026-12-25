@@ -82,7 +82,9 @@ class BaiduResolveRepository(private val api: BaiduApi) : ShareResolveRepository
         // 批量入口已做过整批预算校验时跳过（避免同一批多次查配额）
         if (!skipSpaceCheck) checkSpace(file, cookie)
         val (shareId, uk) = requireShareInfo(session, cookie)
-        val result = api.transfer(shareId, uk, session.stoken, file.fid, toDirFid, cookie)
+        // 目录的 fid 是分享内路径，转存的 fsidlist 必须用原始 fs_id（见 #104）
+        val transferFsId = file.sourceFid.ifBlank { file.fid }
+        val result = api.transfer(shareId, uk, session.stoken, transferFsId, toDirFid, cookie)
         result.fsId
     }.fold(
         onSuccess = { Result.success(it) },
@@ -117,7 +119,8 @@ class BaiduResolveRepository(private val api: BaiduApi) : ShareResolveRepository
         if (!skipSpaceCheck) checkSpace(file, cookie)
         val (shareId, uk) = requireShareInfo(session, cookie)
         val dirPath = ensureTempDir(cookie).getOrThrow()
-        val transferred = api.transfer(shareId, uk, session.stoken, file.fid, dirPath, cookie)
+        val transferFsId = file.sourceFid.ifBlank { file.fid }
+        val transferred = api.transfer(shareId, uk, session.stoken, transferFsId, dirPath, cookie)
         // locatedownload 按转存后的完整路径取链，返回 appallNN.baidupcs.com CDN 直链
         // （自带 sign/expires，删除转存后仍有效；仅需 BDUSS + 手机 UA 即可满速下载）
         val dlink = api.locateDownload(transferred.path, cookie)

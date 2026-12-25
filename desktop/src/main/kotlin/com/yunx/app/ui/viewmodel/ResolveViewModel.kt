@@ -914,9 +914,10 @@ class ResolveViewModel(
                     if (effectivePwd.isNullOrBlank()) {
                         effectivePwd = c139Command.password.ifBlank { null }
                     }
+                    val command = c139Command.copy(password = effectivePwd.orEmpty())
                     val c139Account = c139AccountRepository.getAccount()
                     c139ResolveRepository.resolveKouling(
-                        command = c139Command,
+                        command = command,
                         cookie = c139Account?.cookie.orEmpty(),
                         authorization = c139Account?.authorization
                     )

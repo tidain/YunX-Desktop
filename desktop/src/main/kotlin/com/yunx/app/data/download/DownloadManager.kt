@@ -2195,14 +2195,15 @@ class DownloadManager(
         val completedElasticRanges = mutableListOf<LongRange>()
         // ★ 续传前先净化分片目录：弹性块只保留「区间落在当前弹性区内且长度恰等于区间长度」的完整块。
         //   越界 / 落在主池区（旧计划残留）/ 不完整 / 超长的块一律删除重下 —— finalChunkFiles 会把磁盘上
-        //   的 seg 全部按起点排序合并，残留块夹在里面就会多写重复字节 → 大小校验失败（#165）。
+        //   的 seg 全部按起点排序合并，残留块夹在里面就会多写重复字节 → 大小校验失败（#165/#126）。
+        val elasticCandidates = mutableListOf<Pair<File, LongRange>>()
         chunkDir.listFiles { f -> f.name.startsWith("seg_") && f.name.endsWith(".part") }?.forEach { f ->
             val range = parseSegRange(f)
             val expectedLen = if (range != null) range.last - range.first + 1 else 0L
             if (range != null && expectedLen > 0L && range.first >= elasticStart && range.last < total &&
                 f.length() == expectedLen
             ) {
-                completedElasticRanges += range
+                elasticCandidates += f to range
             } else {
                 Log.w(
                     TAG,
@@ -2211,7 +2212,22 @@ class DownloadManager(
                 f.delete()
             }
         }
-        completedElasticRanges.sortBy { it.first }
+        // 重叠的完整块（不同轮次按不同块大小切出的交错区间）不能同时参与合并，否则同一段字节会被写两遍
+        // → 合并总字节超过 total（#126 报的「实际比期望多出几百 MB」）；保留靠前的一块，重叠的靠后块删掉重下。
+        elasticCandidates.sortBy { it.second.first }
+        var coveredUntil = elasticStart - 1
+        for ((f, range) in elasticCandidates) {
+            if (range.first <= coveredUntil) {
+                Log.w(
+                    TAG,
+                    "runTask: id=$id 删除与已完成区间重叠的弹性分片 ${f.name}（已覆盖到 $coveredUntil）"
+                )
+                f.delete()
+            } else {
+                completedElasticRanges += range
+                coveredUntil = range.last
+            }
+        }
         val elasticAllocator = ElasticAllocator(total, elasticStart, actualWorkers, chunkSize, completedElasticRanges)
 
         // 统计已有 part/seg 大小（断点续传起点）。

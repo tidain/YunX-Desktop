@@ -26,12 +26,10 @@ object DesktopActions {
     private const val DOWNLOADS_FOLDER_GUID = "{374DE290-123F-4565-9164-39C4925E467B}"
 
     /** 复制文本到系统剪贴板 */
-    fun copyToClipboard(text: String) {
-        runCatching {
-            Toolkit.getDefaultToolkit().systemClipboard
-                .setContents(StringSelection(text), null)
-        }
-    }
+    fun copyToClipboard(text: String): Boolean = runCatching {
+        Toolkit.getDefaultToolkit().systemClipboard
+            .setContents(StringSelection(text), null)
+    }.isSuccess
 
     /** 读取系统剪贴板文本（无文本内容时返回 null） */
     fun readClipboard(): String? = runCatching {

@@ -20,6 +20,10 @@ data class ShareToken(
 
 /**
  * 分享文件/目录项。
+ *
+ * @param modifyTime 修改时间，各平台原始格式（百度 `server_mtime` 为 10 位秒级时间戳）；
+ *   展示前统一走 [com.yunx.app.util.FileTimeFormat]。
+ * @param createTime 创建时间，目前由百度 `server_ctime` 提供；其它平台留空表示未知。
  */
 data class ShareFile(
     val fid: String,
@@ -33,7 +37,8 @@ data class ShareFile(
      * 服务端原始文件 ID（如百度 `fs_id`）。仅当 [fid] 因导航需要被换成路径等标识时填写：
      * 百度分享列表里目录的 [fid] 是分享内路径，而转存接口要求的是数字 `fs_id`（见 #104）。
      */
-    val sourceFid: String = ""
+    val sourceFid: String = "",
+    val createTime: String = ""
 )
 
 /**

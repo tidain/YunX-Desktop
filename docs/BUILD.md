@@ -142,3 +142,17 @@ Get-ChildItem desktop\src\main\kotlin -Recurse -Filter *.kt | ForEach-Object {
 | `launcher/` | 自研启动器（C# 编译为无控制台窗口的 exe；固定读取 `app\YunX-Desktop.cfg`，改 exe 名或放在中文路径下都不会失效，同时负责启动闪屏与主窗口交叉淡入） |
 | `installer/` | Inno Setup 脚本与中文语言包 |
 | `docs/` | 文档（见 [README](../README.md#文档)） |
+
+## GitHub 浏览器登录（GitHub App）
+
+网盘页的 GitHub 卡片支持 GitHub App 的 Device Flow：用户在系统浏览器里确认验证码，应用内不输入 GitHub 密码。
+该功能需要项目维护者注册自己的 GitHub App；未配置时登录弹窗只提供手动 Personal Access Token。
+
+1. 在 GitHub「Settings → Developer settings → GitHub Apps」新建 App，勾选 **Enable Device Flow**，关闭 Webhook。
+2. 仓库权限只选 **Contents: Read-only**（Metadata: Read-only 会自动附带）。
+3. 「Where can this GitHub App be installed」选择 **Any account**，否则只有 App 所有者能授权私有仓库。
+4. 把公开的 Client ID 和 App 的 URL 名称填入 `GitHubDeviceAuth.kt` 的 `CLIENT_ID` 与 `APP_SLUG`。
+   不需要生成或内置 client secret、私钥。
+
+凭证使用现有的加密存储，过期后需重新登录（不保存 refresh token）。私有仓库下载直接请求 GitHub API，
+不经过镜像；凭证在请求时读取，不写入下载任务的 URL 或请求头。

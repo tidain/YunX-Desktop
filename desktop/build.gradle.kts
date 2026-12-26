@@ -177,7 +177,9 @@ tasks.register<JavaExec>("testInProcess") {
         "com.yunx.app.data.network.XunleiApiPagingTest",
         "com.yunx.app.util.LogRedactorTest",
         "com.yunx.app.ui.viewmodel.BaiduCloudDownloadHeadersTest",
-        "com.yunx.app.ui.jcef.MergeCookiesByNameTest"
+        "com.yunx.app.ui.jcef.MergeCookiesByNameTest",
+        "com.yunx.app.data.network.GitHubDeviceAuthTest",
+        "com.yunx.app.data.network.GitHubPrivateAccessTest"
     )
 }
 

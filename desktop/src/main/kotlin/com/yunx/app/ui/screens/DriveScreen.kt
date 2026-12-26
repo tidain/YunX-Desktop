@@ -291,7 +291,7 @@ fun DriveScreen(
     val github = DriveAccount(
         id = "github",
         name = "GitHub",
-        description = if (githubHasToken) "已配置 Token" else "点击配置 Token",
+        description = if (githubHasToken) "已登录 GitHub" else "点击登录，支持浏览下载",
         avatarText = "GH",
         isLoggedIn = githubHasToken
     )
@@ -767,7 +767,7 @@ fun DriveScreen(
         )
     }
 
-    // GitHub 卡片「更多」菜单：浏览我的主页 / 配置 Token / 清除 Token（清除由上层做二次确认）
+    // GitHub 卡片「更多」菜单：浏览我的主页 / 登录 / 退出登录（退出由上层做二次确认）
     if (showGitHubSheet) {
         FadeAlertDialog(
             visible = true,
@@ -788,7 +788,7 @@ fun DriveScreen(
                             onGitHubTokenClick()
                         },
                         modifier = Modifier.fillMaxWidth()
-                    ) { Text("配置 Token") }
+                    ) { Text("登录 / Token") }
                     TextButton(
                         onClick = {
                             showGitHubSheet = false
@@ -796,7 +796,7 @@ fun DriveScreen(
                         },
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text("清除 Token", color = MaterialTheme.colorScheme.error)
+                        Text("退出登录", color = MaterialTheme.colorScheme.error)
                     }
                 }
             },

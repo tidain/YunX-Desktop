@@ -156,7 +156,7 @@ internal object PortablePrefsMigrator {
         val marker = File(dir, ".registry-migrated")
         if (marker.exists()) return
         runCatching {
-            if (System.getProperty("os.name").orEmpty().lowercase().contains("win")) {
+            if (hasLegacyRegistryNode()) {
                 val cls = Class.forName("java.util.prefs.WindowsPreferences")
                 val method = cls.getDeclaredMethod("getUserRoot")
                 method.isAccessible = true
@@ -172,6 +172,21 @@ internal object PortablePrefsMigrator {
             marker.writeText("migrated")
         }
     }
+
+    /**
+     * 先只读探测旧注册表节点是否存在（JNA，不写注册表）。
+     *
+     * ★ 不能直接调 `WindowsPreferences.getUserRoot()`：新电脑上 `HKCU\Software\JavaSoft\Prefs`
+     *   不存在时，它会在初始化时反复尝试「重建」该注册表节点并狂打 WARNING（实测上千行日志、耗数秒），
+     *   等于便携版首次启动又去碰注册表（#78 明确要彻底不依赖注册表）。
+     */
+    private fun hasLegacyRegistryNode(): Boolean = runCatching {
+        if (!System.getProperty("os.name").orEmpty().lowercase().contains("win")) return false
+        com.sun.jna.platform.win32.Advapi32Util.registryKeyExists(
+            com.sun.jna.platform.win32.WinReg.HKEY_CURRENT_USER,
+            "Software\\JavaSoft\\Prefs\\yunx"
+        )
+    }.getOrDefault(false)
 
     private fun copyTree(src: Preferences, dst: Preferences, depth: Int) {
         if (depth > 8) return

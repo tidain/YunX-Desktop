@@ -14,11 +14,19 @@ class FilePreferencesTest {
 
     private val dir: File = Files.createTempDirectory("yunx-prefs-test").toFile()
     private val oldPrefsDir: String? = System.getProperty("yunx.prefs.dir")
+    private val oldMigrate: String? = System.getProperty("yunx.prefs.migrate")
+
+    init {
+        // 单测不触碰本机真实注册表
+        System.setProperty("yunx.prefs.migrate", "0")
+    }
 
     @After
     fun cleanup() {
         if (oldPrefsDir == null) System.clearProperty("yunx.prefs.dir")
         else System.setProperty("yunx.prefs.dir", oldPrefsDir)
+        if (oldMigrate == null) System.clearProperty("yunx.prefs.migrate")
+        else System.setProperty("yunx.prefs.migrate", oldMigrate)
         dir.deleteRecursively()
     }
 

@@ -1445,6 +1445,28 @@ fun MainScreen(
         // 这样切到别的 Tab（下载页被销毁）时仍能看到并取消倒计时；判定逻辑在 DownloadViewModel。
         DownloadShutdownDialog(downloadViewModel)
 
+        // 便携版首次启动把旧注册表配置迁移到本地文件后提示重启：
+        // 第二次启动会校验迁移数据完整性，通过后才删除旧注册表条目（#78）
+        var migrationRestartPrompt by remember {
+            mutableStateOf(com.yunx.app.util.PortablePrefsMigrator.restartRequiredForMigration)
+        }
+        if (migrationRestartPrompt) {
+            FadeAlertDialog(
+                visible = true,
+                onDismissRequest = { migrationRestartPrompt = false },
+                title = { Text("配置已迁移，请重启软件") },
+                text = {
+                    Text(
+                        "便携版已把旧版保存在注册表中的设置迁移到本地文件（data/prefs）。" +
+                            "请退出并重新启动软件：第二次启动会校验迁移后的配置完整性，校验通过后自动删除旧注册表条目。"
+                    )
+                },
+                confirmButton = {
+                    TextButton(onClick = { migrationRestartPrompt = false }) { Text("知道了") }
+                }
+            )
+        }
+
         // GitHub 登录弹窗（网盘页入口）：浏览器 Device Flow 或手动 Token，凭证经 AES-GCM 加密存储
         if (showGitHubTokenDialog) {
             com.yunx.app.ui.login.GitHubSignInDialog(

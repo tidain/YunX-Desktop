@@ -6,6 +6,8 @@ import com.yunx.app.data.network.ShareLinkParser
 import com.yunx.app.data.network.model.DownloadLink
 import com.yunx.app.data.network.model.ShareFile
 import com.yunx.app.data.network.model.ShareSession
+import com.yunx.app.util.DiagnosticLog
+import com.yunx.app.util.LogRedactor
 
 /**
  * 百度分享解析仓库：verify 拿 sekey → xpan/share 列文件 → 转存临时目录（自动创建，失败回退根目录）→ locatedownload 拿 appall 高速链 → 立即删除临时转存。
@@ -121,25 +123,34 @@ class BaiduResolveRepository(private val api: BaiduApi) : ShareResolveRepository
         val dirPath = ensureTempDir(cookie).getOrThrow()
         val transferFsId = file.sourceFid.ifBlank { file.fid }
         val transferred = api.transfer(shareId, uk, session.stoken, transferFsId, dirPath, cookie)
-        // locatedownload 按转存后的完整路径取链，返回 appallNN.baidupcs.com CDN 直链
-        // （自带 sign/expires，删除转存后仍有效；仅需 BDUSS + 手机 UA 即可满速下载）
-        val dlink = api.locateDownload(transferred.path, cookie)
-        // appall 直链不依赖转存文件存活：取链成功后立即删除临时转存，网盘不留残留
-        deleteTransferred(transferred.path, cookie)
-        DownloadLink(
-            fid = transferred.fsId,
-            filename = file.fname,
-            downloadUrl = dlink,
-            size = file.fsize
-        )
+        try {
+            // locatedownload 按转存后的完整路径取链，返回 appallNN.baidupcs.com CDN 直链
+            // （自带 sign/expires，删除转存后仍有效；仅需 BDUSS + 手机 UA 即可满速下载）
+            val dlink = api.locateDownload(transferred.path, cookie)
+            DownloadLink(
+                fid = transferred.fsId,
+                filename = file.fname,
+                downloadUrl = dlink,
+                size = file.fsize
+            )
+        } finally {
+            // ★ 清理放 finally：locatedownload 抛错时也要删除转存，否则重试会在网盘里越堆越多副本（上游 #315）
+            deleteTransferred(transferred.path, cookie)
+        }
     }.fold(
         onSuccess = { Result.success(it) },
         onFailure = { Result.failure(it) }
     )
 
-    /** 删除转存文件（失败不阻断）；转存在临时目录时，删完文件后尝试删空目录 */
+    /** 删除转存文件（失败不阻断并写诊断日志）；转存在临时目录时，删完文件后尝试删空目录 */
     private suspend fun deleteTransferred(path: String, cookie: String) {
-        runCatching { api.deleteFile(path, cookie) }
+        val fileDeleted = runCatching { api.deleteFile(path, cookie) }.getOrDefault(false)
+        if (!fileDeleted) {
+            DiagnosticLog.warn(
+                DiagnosticLog.NETWORK, "baidu_temp_cleanup_failed",
+                "删除临时转存失败：${LogRedactor.url(path)}"
+            )
+        }
         val tempDir = "/${BaiduConstants.TEMP_DIR_NAME}"
         if (path.startsWith("$tempDir/")) {
             runCatching { api.deleteFile(tempDir, cookie) }

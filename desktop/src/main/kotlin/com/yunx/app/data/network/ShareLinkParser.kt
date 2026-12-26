@@ -45,10 +45,11 @@ object ShareLinkParser {
     // （该平台无分享解析接口，解析入口会给出明确提示）。
     private val ilanzouShareIdRegex =
         Regex("""(?:^|[/.])ilanzou\.(?:com|net|org|cn)/s/([A-Za-z0-9_-]+)""", RegexOption.IGNORE_CASE)
-    // 蓝奏云分享链接：域名族 lanzou* / lan[zs]o[ux]，后缀 com/net/org/cn；shareId 为路径末段。
+    // 蓝奏云分享链接：域名族 lanzou* / lan[zs]o[ux] / lanzn（上游 #197），后缀 com/net/org/cn；shareId 为路径末段。
     // 前置边界 (?:^|[/.]) 不可省：否则 "www.ilanzou.com" 里的 "lanzou.com" 会被误判为蓝奏云。
+    // ★ 与 LanzouConstants.HOST_REGEX 的域名族保持一致。
     private val lanzouShareIdRegex =
-        Regex("""(?:^|[/.])(?:lanzou[a-z0-9-]*|lan[zs]o[ux])\.(?:com|net|org|cn)/([A-Za-z0-9]+)""", RegexOption.IGNORE_CASE)
+        Regex("""(?:^|[/.])(?:lanzou[a-z0-9-]*|lan[zs]o[ux]|lanzn)\.(?:com|net|org|cn)/([A-Za-z0-9]+)""", RegexOption.IGNORE_CASE)
     // 蓝奏云提取码参数：?pwd= / ?pass= / ?passcode= / ?password=
     private val pwdInLanzouUrlRegex = Regex("""[?&](?:pwd|pass|passcode|password)=([A-Za-z0-9]+)""", RegexOption.IGNORE_CASE)
     private val pwdInUrlRegex = Regex("""[?&]pwd=([A-Za-z0-9]+)""")

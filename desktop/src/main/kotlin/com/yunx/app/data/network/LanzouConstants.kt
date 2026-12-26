@@ -49,9 +49,12 @@ object LanzouConstants {
     const val FOLDER_PREFIX = "d:"
     const val FILE_PREFIX = "f:"
 
-    /** 域名族：lanzou*、lan[zs]o[ux]，后缀 com/net/org/cn */
+    /**
+     * 域名族：lanzou*、lan[zs]o[ux]、lanzn，后缀 com/net/org/cn（上游 #197/#228）。
+     * ★ 必须与 ShareLinkParser.lanzouShareIdRegex 的域名族一致（那边抠 shareId，这边判平台）。
+     */
     private val HOST_REGEX =
-        Regex("""^(?:[a-z0-9-]+\.)*(?:lanzou[a-z]?|lan[zs]o[ux])\.(?:com|net|org|cn)$""", RegexOption.IGNORE_CASE)
+        Regex("""^(?:[a-z0-9-]+\.)*(?:lanzou[a-z]?|lan[zs]o[ux]|lanzn)\.(?:com|net|org|cn)$""", RegexOption.IGNORE_CASE)
 
     /** 是否为蓝奏云域名 */
     fun isLanzouHost(host: String): Boolean = HOST_REGEX.matches(host)

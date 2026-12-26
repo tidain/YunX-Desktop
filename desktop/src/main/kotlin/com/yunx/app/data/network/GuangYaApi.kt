@@ -337,17 +337,27 @@ class GuangYaApi(
             .put("orderBy", 0)
             .put("sortType", 0)
             .put("accessToken", accessToken)
-            .apply { if (!cursor.isNullOrBlank()) put("cursor", cursor) }
+            // 游标在网页端是数值偏移，原样回传数字；只有非数字游标才按字符串发（上游 #229）
+            .apply { if (!cursor.isNullOrBlank()) put("cursor", cursor.toLongOrNull() ?: cursor) }
         val json = executeJson(
             businessRequest(GuangYaConstants.SHARE_FILES, body.toString(), device = null, token = null).build()
         )
         checkBusiness(json, "获取分享文件列表失败")
         val data = dataOf(json) ?: return@withContext Pair(emptyList(), null)
         val list = parseFileList(listArray(data))
-        val hasMore = data.optBoolean("hasMore", false)
         val next = data.optString("cursor").takeIf { it.isNotBlank() }
-        val effectiveNext = if (hasMore && next != null) next else if (!hasMore) null else next
-        Pair(list, effectiveNext)
+        // 翻页判定三级回落（上游 #229）：hasMore → total/游标偏移 → 本页满 100 且给游标；
+        // 旧实现只看 hasMore（服务端不返回时默认 false），>100 项的分享合集只会出第一页。
+        val hasMore = when {
+            data.has("hasMore") -> data.optBoolean("hasMore")
+            data.has("total") -> {
+                val total = data.optLong("total", 0L)
+                val offset = next?.toLongOrNull() ?: list.size.toLong()
+                total > 0 && offset < total
+            }
+            else -> list.size >= GuangYaConstants.PAGE_SIZE && next != null
+        }
+        Pair(list, if (hasMore) next else null)
     }
 
     /** 分享取下载地址；业务码 207 表示需登录并转存。 */

@@ -1,7 +1,9 @@
 package com.yunx.app.data.network
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ShareLinkParserTest {
@@ -33,5 +35,24 @@ class ShareLinkParserTest {
     @Test
     fun rejectsUnrelatedUrl() {
         assertNull(ShareLinkParser.parse("https://example.com/s/Abc123"))
+    }
+
+    @Test
+    fun parsesLanznHostFamily() {
+        // 新域名族 lanzn（上游 #197/#228）：https://<用户子域>.lanzn.com/<shareId>
+        val file = ShareLinkParser.parse("https://wow2333.lanzn.com/iXnuF4c8sqmb")!!
+        assertEquals(SharePlatform.LANZOU, file.platform)
+        assertEquals("iXnuF4c8sqmb", file.shareId)
+
+        val folder = ShareLinkParser.parse("https://aaa.lanzn.com/b0abcd?pwd=1234")!!
+        assertEquals(SharePlatform.LANZOU, folder.platform)
+        assertEquals("b0abcd", folder.shareId)
+        assertEquals("1234", folder.pwd)
+
+        // 域名族改动必须与 LanzouConstants 同步
+        assertTrue(LanzouConstants.isLanzouHost("wow2333.lanzn.com"))
+        assertTrue(LanzouConstants.isLanzouHost("lanzn.com"))
+        assertTrue(LanzouConstants.isLanzouHost("wwx.lanzoui.com"))
+        assertFalse(LanzouConstants.isLanzouHost("www.ilanzou.com"))
     }
 }

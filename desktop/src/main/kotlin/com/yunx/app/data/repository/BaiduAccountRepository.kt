@@ -35,19 +35,22 @@ class BaiduAccountRepository(
     }
 
     /**
-     * 校验 Cookie 有效性（需含 BDUSS）；有效则拉取昵称并落库，返回 true；无效返回 false。
+     * 校验 Cookie 有效性，**校验通过才落库**（上游 #317）。
+     *
+     * 不能用默认昵称兜底保存：`gettemplatevariable` 返回 null（errno=-6 或请求失败）说明登录态
+     * 还没生效，此时落库会让用户回到账号页立刻看到「errno=-6，登录已失效」。
      * 校验通过后清空 bdstoken 缓存，避免旧账号的 bdstoken 跨账号复用导致 errno=-6。
      */
     suspend fun saveBaiduAccount(cookie: String, newAccount: Boolean = false): Boolean {
         if (!BaiduConstants.isValidCookie(cookie)) return false
         api.clearSessionCache()
-        val nickname = api.fetchNickname(cookie) ?: "百度用户"
+        val nickname = api.fetchNickname(cookie) ?: return false
         val slot = resolveAccountSlot(DownloadPlatform.BAIDU, dao.getAccount(), newAccount)
         dao.upsert(
             BaiduAccountEntity(
                 id = slot.id,
                 cookie = cookie,
-                nickname = nickname,
+                nickname = nickname.ifBlank { "百度用户" },
                 isPrimary = slot.isPrimary,
                 remark = slot.remark
             )

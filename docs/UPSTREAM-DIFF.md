@@ -480,6 +480,22 @@
 | 认证备份的 Android auto-backup 规则（`AuthBackupManager` 里的 XML 片段） | **不适用**：桌面备份走文件导入导出 |
 | 调试页「重连」文案与按钮 | 桌面已有等价入口，仅同步判据与日志文本（「手动抢占」→「手动重连」） |
 
+### 9.17 手机端修复移植（部分，上游 `4bd22e4..ae85eb0`）
+
+| 上游提交 | 桌面对应改动 |
+| --- | --- |
+| `35f6c46`（#331） | `LogRedactor.secretAssignment` 支持认证方案前缀（`Bearer`/`Basic`/`token` + 凭证）一起打码，补回归用例 |
+| `efed58f`（#330） | `DownloadPathPolicy.sanitize` 按 trim 后判断 `.` / `..`，堵住带空白的目录穿越 |
+| `ae85eb0`（#353） | `LanzouApi.jsVar` 取最后一个非空赋值并加变量名左边界；新增 `LanzouJsVarTest`（5 条） |
+| `122edbb`（#335） | `VideoLinkParser` 兼容 B 站语言路径（`/zh-Hant/video/...`） |
+| `4bc9260`（#228，仅域名部分） | `ShareLinkParser` / `LanzouConstants` 域名族补 `lanzn`；下载文件名归一化（#215）未移植 |
+| `c0683e3`（#315） | 百度 `deleteFile` 补站内 Referer；`getShareDownloadLink` 临时转存清理改 `finally` 并写诊断日志 |
+| `723e22c`（#317） | 百度登录保存：`fetchNickname` 区分失败（null）与空昵称，校验失败不再用默认昵称落库；Cookie 需 BDUSS+STOKEN |
+| `0ed4357`（#318） | 星海 / 迅雷口令 HTTP 5xx 统一提示「口令解析服务暂时不可用，请稍后重试」 |
+| `a7941ba`（#320） | 暂停不再覆盖 COMPLETED / FAILED；合并 commit 后的完成记账放入 `NonCancellable` |
+| `fbcbd0b`（#229，仅翻页部分） | `GuangYaApi.listShareFiles` 翻页三级回落（hasMore → total/游标偏移 → 满页+游标）；蓝奏文件夹成员下载、短信登录设备未移植 |
+| 未移植 | 微信解析（#296）、解析历史（#337）、控制中心磁贴（#265）、百度 P2P（#240，另有 #62）、小红书多码流（#325）、B 站多 P（桌面已有 #88）、多语言（#247）、下载文件名归一化（#215）等 |
+
 
 
 

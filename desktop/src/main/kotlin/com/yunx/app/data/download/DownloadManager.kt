@@ -20,6 +20,7 @@ import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
@@ -1087,8 +1088,15 @@ class DownloadManager(
                         (it.name.startsWith("seg_") && it.name.endsWith(".part"))
                 }
                 ?.sumOf { it.length() } ?: 0L
-            val t = dao.get(id)
-            if (t != null && real > t.downloadedSize) {
+            val t = dao.get(id) ?: return@launch
+            // ★ 已完成/已失败的任务不能被「暂停」覆盖：点击暂停时任务恰好刚收尾，旧逻辑会把
+            //   COMPLETED 改写成 PAUSED，删任务时无法连带删本地文件，重下同名文件就会多出一份（上游 #320）
+            if (t.status == DownloadTaskEntity.STATUS_COMPLETED ||
+                t.status == DownloadTaskEntity.STATUS_FAILED
+            ) {
+                return@launch
+            }
+            if (real > t.downloadedSize) {
                 dao.updateProgress(id, DownloadTaskEntity.STATUS_PAUSED, real, t.totalSize)
             } else {
                 dao.updateStatus(id, DownloadTaskEntity.STATUS_PAUSED)
@@ -1316,6 +1324,13 @@ class DownloadManager(
     /** 转发暂停给引擎 */
     private fun pauseEngineTask(id: Long, engineId: String) {
         scope.launch {
+            // 已完成/已失败的任务不能被「暂停」覆盖（上游 #320）
+            val t = dao.get(id) ?: return@launch
+            if (t.status == DownloadTaskEntity.STATUS_COMPLETED ||
+                t.status == DownloadTaskEntity.STATUS_FAILED
+            ) {
+                return@launch
+            }
             runCatching { withContext(Dispatchers.IO) { GopeedEngine.pauseTask(engineId) } }
                 .onFailure { Log.w(TAG, "引擎暂停失败：${it.message}") }
             dao.updateStatus(id, DownloadTaskEntity.STATUS_PAUSED)
@@ -3760,21 +3775,25 @@ class DownloadManager(
             // 合并写入结束（成功或失败）：释放目标盘的预留名额
             synchronized(spaceGuardLock) { mergingDestBytes.remove(id) }
         }
-        completeWithAvg(id, savedPath, total)
-        DiagnosticLog.log(
-            DiagnosticLog.DOWNLOAD, "task_complete", taskId = id, status = "completed", size = total,
-            summary = "合并完成 path=$savedPath 分片数=${chunkFiles.size}"
-        )
-        Log.d(TAG, "finishDownload: id=$id 下载完成 savedPath=$savedPath size=$total")
-        taskCallbacks.remove(id)?.let { cb ->
-            runCatching { cb() }
+        // ★ 文件已 commit 落盘：后续记账/清理必须不可取消，否则此刻点「暂停」会让协程在
+        //   completeWithAvg 前被取消，任务停在 PAUSED 且库里没有本地文件路径（上游 #320）
+        withContext(NonCancellable) {
+            completeWithAvg(id, savedPath, total)
+            DiagnosticLog.log(
+                DiagnosticLog.DOWNLOAD, "task_complete", taskId = id, status = "completed", size = total,
+                summary = "合并完成 path=$savedPath 分片数=${chunkFiles.size}"
+            )
+            Log.d(TAG, "finishDownload: id=$id 下载完成 savedPath=$savedPath size=$total")
+            taskCallbacks.remove(id)?.let { cb ->
+                runCatching { cb() }
+            }
+            _stats.update { it - id }
+            chunkDir.deleteRecursively()
+            DownloadDebugLog.record(
+                id, "清理临时文件",
+                "删除分片目录 ${chunkDir.name}（${chunkFiles.size} 片）"
+            )
         }
-        _stats.update { it - id }
-        chunkDir.deleteRecursively()
-        DownloadDebugLog.record(
-            id, "清理临时文件",
-            "删除分片目录 ${chunkDir.name}（${chunkFiles.size} 片）"
-        )
     }
 
     /**

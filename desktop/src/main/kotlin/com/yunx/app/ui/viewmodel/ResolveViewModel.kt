@@ -1612,6 +1612,8 @@ class ResolveViewModel(
 
     /** 进入文件夹 */
     fun openFolder(file: ShareFile) {
+        // 防目录自循环（#115）：极端情况下列表会返回当前目录自身，点进去只是原样重载同一层
+        if (file.fid == currentDirFid) return
         // GitHub 分支：fid 前缀分发，无需网盘凭证
         if (currentPlatform == SharePlatform.GITHUB) {
             // 「加载更多」虚拟项：原地追加分页，不入目录栈

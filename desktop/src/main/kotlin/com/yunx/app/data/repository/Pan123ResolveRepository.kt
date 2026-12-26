@@ -47,7 +47,9 @@ class Pan123ResolveRepository(
                 val hasMore = files.isNotEmpty() && nextCursor != null
                 page++
             } while (hasMore && page < 50)
-            all
+            // 防「整目录分享」无限循环（#115）：部分分享的列表结果会把当前目录自身再返回一条，
+            // 点进去仍是同一份列表 → 目录栈越点越深却看起来没动。这里按 fid 去掉自引用项。
+            all.filterNot { it.isdir && it.fid == dirFid }
         }.fold(
             onSuccess = { Result.success(it) },
             onFailure = { Result.failure(it) }

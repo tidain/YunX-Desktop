@@ -51,6 +51,15 @@ class FilePreferencesTest {
     }
 
     @Test
+    fun decodesLegacyRegistryJavaPreferencesEncoding() {
+        // JDK WindowsPreferences.toJavaValueString：大写字母带 / 前缀、\ 表示 /、// 表示 \、/uXXXX 表示 Unicode 码元
+        assertEquals("ABCabc012", PortablePrefsMigrator.decodeJavaPrefsText("/A/B/Cabc012"))
+        assertEquals("https://v4.gh-proxy.org/", PortablePrefsMigrator.decodeJavaPrefsText("https:\\\\v4.gh-proxy.org\\"))
+        assertEquals("中文", PortablePrefsMigrator.decodeJavaPrefsText("/u4e2d/u6587"))
+        assertEquals("a\\b", PortablePrefsMigrator.decodeJavaPrefsText("a//b"))
+    }
+
+    @Test
     fun systemRootIsSeparateFromUserRoot() {
         System.setProperty("yunx.prefs.dir", dir.absolutePath)
         val factory = FilePreferencesFactory()

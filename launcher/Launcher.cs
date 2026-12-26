@@ -122,8 +122,6 @@ namespace YunXDesktop
                     javaOpts.Add("-Dyunx.portable=1");
                     javaOpts.Add("-Dyunx.prefs.dir=" + prefsDir);
                     javaOpts.Add("-Djava.util.prefs.PreferencesFactory=com.yunx.app.util.FilePreferencesFactory");
-                    // 让首次切换时的注册表旧设置迁移能反射读取 WindowsPreferences
-                    javaOpts.Add("--add-opens=java.prefs/java.util.prefs=ALL-UNNAMED");
                 }
 
                 // JVM 硬崩溃（访问违规等）的现场 hs_err：固定落到用户本地目录。

@@ -10,16 +10,19 @@ import java.util.prefs.Preferences
 import java.util.prefs.PreferencesFactory
 
 /**
- * 便携版偏好存储：把 `java.util.prefs` 从 Windows 注册表改写到程序目录下的文件（#78）。
+ * 偏好存储：把 `java.util.prefs` 从 Windows 注册表改写到本地文件（所有版本统一，#78）。
  *
  * ★ 为什么需要：Windows 上 `Preferences.userRoot()` 落在 `HKCU\Software\JavaSoft\Prefs\yunx\*`，
  *   把便携包放到 U 盘 / 换一台电脑后注册表里没有任何设置：下载内核变回默认、储存目录与主题等
- *   全部丢失。便携版由启动器通过 `-Djava.util.prefs.PreferencesFactory=…` 与
- *   `-Dyunx.prefs.dir=<root>/data/prefs` 启用本工厂，安装版/开发运行不设置，继续走注册表。
+ *   全部丢失；安装版换 Windows 用户也会丢。
+ * ★ 启用方式：启动器始终通过 `-Djava.util.prefs.PreferencesFactory=…` 启用本工厂；
+ *   便携版额外传 `-Dyunx.prefs.dir=<root>/data/prefs`；安装版/开发运行走默认
+ *   `<数据根目录>/prefs`（`%USERPROFILE%\.yunx-desktop\prefs`，可用 `YUNX_DESKTOP_DATA_DIR` 覆盖）。
  *
  * 存储布局：每个偏好节点一个 `.properties` 文件（节点路径 URL 编码，如 `yunx/settings` →
  * `yunx%2Fsettings.properties`）；写入直接落盘（设置项很少，换来拔 U 盘/断电不丢最后改动）。
- * 首次启用时把旧注册表里的 `yunx` 节点树迁移过来（需要启动器传 `--add-opens`，失败则安静跳过）。
+ * 首次启用时把旧注册表里的 `yunx` 节点树迁移过来（JNA 只读；首次启动迁移并提示重启，
+ * 第二次启动校验完整性后再删除注册表条目）。
  */
 class FilePreferencesFactory : PreferencesFactory {
 
@@ -29,10 +32,16 @@ class FilePreferencesFactory : PreferencesFactory {
 
     private fun userDir(): File {
         val configured = System.getProperty("yunx.prefs.dir")?.takeIf { it.isNotBlank() }
-        val dir = if (configured != null) File(configured)
-        else File(System.getProperty("user.home", "."), ".yunx-desktop/prefs")
+        val dir = if (configured != null) File(configured) else defaultBaseDir()
         runCatching { dir.mkdirs() }
         return dir
+    }
+
+    /** 安装版/开发运行默认偏好像素目录：<数据根目录>/prefs（与 AppContext.dataDir 同源） */
+    private fun defaultBaseDir(): File {
+        val dataRoot = System.getenv("YUNX_DESKTOP_DATA_DIR")?.takeIf { it.isNotBlank() }?.let { File(it) }
+            ?: File(System.getProperty("user.home", "."), ".yunx-desktop")
+        return File(dataRoot, "prefs")
     }
 
     companion object {

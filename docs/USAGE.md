@@ -82,7 +82,7 @@ GitHub 为代码托管平台，链接（仓库 / 账号 / 文件直链）在「�
 | `%USERPROFILE%\.yunx-desktop\credential.key` | 凭证加密密钥（AES-256-GCM；跟着数据库目录走） |
 | `%USERPROFILE%\.yunx-desktop\cache\download_tmp\` | 下载分片临时目录（缓存目录可在「设置 → 储存目录」改） |
 | `%USERPROFILE%\.yunx-desktop\files\yunx-desktop.log` | 运行日志（设置页可导出） |
-| 注册表 `HKEY_CURRENT_USER\Software\JavaSoft\Prefs\yunx` | 偏好设置 |
+| `%USERPROFILE%\.yunx-desktop\prefs\` | 偏好设置（本地 `.properties` 文件；便携版为 `<程序目录>\data\prefs\`）。旧版存在注册表 `HKCU\Software\JavaSoft\Prefs\yunx` 的设置会在首次启动自动迁移并提示重启，第二次启动校验后删除注册表条目 |
 
 > 旧版本使用的 `%USERPROFILE%\.yunx-pc\` 会在首次启动时**自动整体迁移**为 `.yunx-desktop`
 > （登录态、下载任务、分片一并保留），无需手动处理。

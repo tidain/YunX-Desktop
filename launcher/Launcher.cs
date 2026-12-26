@@ -110,18 +110,20 @@ namespace YunXDesktop
                 javaOpts.Add("-Djava.library.path=" + appDir);
                 javaOpts.Add("-Dskiko.library.path=" + appDir);
 
-                // 便携版（程序根目录有 portable.marker，安装包构建会排除该文件）：
-                // 偏好从注册表改存 <root>\data\prefs，默认数据根目录也改到 <root>\data，
-                // 这样换电脑把文件夹/U 盘带走后设置、数据库与 Gopeed 内核都还在（#78）。
-                // 安装版没有该标记，行为与原来完全一致（注册表 + 用户目录）。
+                // 所有版本统一把偏好存本地文件，不再写注册表（#78）：
+                // - 便携版（程序根目录有 portable.marker，安装包构建会排除该文件）：
+                //   偏好存 <root>\data\prefs，默认数据根目录也改到 <root>\data（随 U 盘/文件夹带走）；
+                // - 安装版（无标记）：偏好存 <用户目录>\.yunx-desktop\prefs（由 FilePreferencesFactory 默认路径兜底），
+                //   数据目录仍为 <用户目录>\.yunx-desktop。
+                // 旧注册表数据由 PortablePrefsMigrator 在首次启动迁移、二次启动校验后删除。
                 bool portable = File.Exists(Path.Combine(root, "portable.marker"));
+                javaOpts.Add("-Djava.util.prefs.PreferencesFactory=com.yunx.app.util.FilePreferencesFactory");
                 if (portable)
                 {
                     string prefsDir = Path.Combine(root, "data", "prefs");
                     try { Directory.CreateDirectory(prefsDir); } catch { }
                     javaOpts.Add("-Dyunx.portable=1");
                     javaOpts.Add("-Dyunx.prefs.dir=" + prefsDir);
-                    javaOpts.Add("-Djava.util.prefs.PreferencesFactory=com.yunx.app.util.FilePreferencesFactory");
                 }
 
                 // JVM 硬崩溃（访问违规等）的现场 hs_err：固定落到用户本地目录。
@@ -453,27 +455,29 @@ namespace YunXDesktop
         /// </summary>
         public static bool ResolveDark()
         {
-            // 便携版：偏好在 <root>\data\prefs 的文件里（java.util.Properties 格式，dark_mode=0/1/2）
+            // 偏好在本地文件里（java.util.Properties 格式，dark_mode=0/1/2）：
+            // 便携版 <root>\data\prefs；安装版 <用户目录>\.yunx-desktop\prefs
             try
             {
                 string root = AppDomain.CurrentDomain.BaseDirectory;
-                if (File.Exists(Path.Combine(root, "portable.marker")))
+                string prefsDir = File.Exists(Path.Combine(root, "portable.marker"))
+                    ? Path.Combine(root, "data", "prefs")
+                    : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".yunx-desktop", "prefs");
+                string prefsFile = Path.Combine(prefsDir, "yunx%2Fsettings.properties");
+                if (File.Exists(prefsFile))
                 {
-                    string prefsFile = Path.Combine(root, "data", "prefs", "yunx%2Fsettings.properties");
-                    if (File.Exists(prefsFile))
+                    foreach (string line in File.ReadAllLines(prefsFile))
                     {
-                        foreach (string line in File.ReadAllLines(prefsFile))
-                        {
-                            if (!line.StartsWith("dark_mode=", StringComparison.Ordinal)) continue;
-                            string val = line.Substring("dark_mode=".Length).Trim();
-                            if (val == "1") return false;
-                            if (val == "2") return true;
-                            break;
-                        }
+                        if (!line.StartsWith("dark_mode=", StringComparison.Ordinal)) continue;
+                        string val = line.Substring("dark_mode=".Length).Trim();
+                        if (val == "1") return false;
+                        if (val == "2") return true;
+                        break;
                     }
                 }
             }
             catch { }
+            // 兼容尚未完成迁移（或首次启动）的旧安装版：读一次旧注册表镜像
             try
             {
                 using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(

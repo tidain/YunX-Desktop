@@ -526,6 +526,14 @@
 | --- | --- |
 | Android `SharedPreferences` / `Build` / `displayMetrics` 设备信息源 | **改为桌面等价实现**（见上表「设备信息」），字段格式与上游一致，取值来源不同 |
 | 桌面独有的右下角全局剪贴板弹窗（`ClipboardLinkPopup`） | **未扩展**：该弹窗由 `ShareLinkParser` 驱动，要求文本里已有可解析的分享 URL；口令本身没有 URL，需要单独的「待换链」检测分支。解析页内的剪贴板建议卡片已支持口令，本次不扩大改动面。 |
+### 9.18 桌面端新增（非手机端移植）
+
+| 内容 | 桌面实现 |
+| --- | --- |
+| GitHub 浏览器登录 + 私有仓库只读访问（#168 / #29） | `GitHubDeviceAuth`（GitHub App Device Flow，无 client secret）+ `GitHubDownloadAuth`（仅对 `https://api.github.com/repos/` 的 GET/HEAD 附加凭证，私有下载不走镜像）+ `GitHubSignInDialog`；登录后 `/user/repos?visibility=all` 列私有/协作/组织仓库，修复子目录下载漏父路径与空格编码 |
+| 偏好统一本地文件 + 便携版迁移（#78） | 所有版本不再写注册表：`FilePreferencesFactory` 把 `java.util.prefs` 存为 `.properties`（安装版 `%USERPROFILE%\.yunx-desktop\prefs`，便携版 `<程序目录>/data/prefs`）；旧注册表配置两次启动迁移（首次迁移并提示重启，二次校验清单完整性后删除 `HKCU\Software\JavaSoft\Prefs\yunx`） |
+| 网盘品牌图标（#29） | 见 9.17 上方的「网盘品牌图标」条目 |
+
 
 
 

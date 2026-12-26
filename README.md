@@ -65,7 +65,7 @@ Range 分片并发 + 断点续传，B 站高清自动合轨。
 
 - 蓝奏云 / 蓝奏云优享版
 
-- GitHub（仓库 / 账号 / 文件直链）
+- GitHub（仓库 / 账号 / 文件直链；支持浏览器登录与私有仓库只读访问）
 
 - 视频解析：抖音 / 快手 / 微博 / 小红书 / 哔哩哔哩 / AcFun / Pixiv
 
@@ -96,13 +96,13 @@ Range 分片并发 + 断点续传，B 站高清自动合轨。
 
 - **P2P 下载** —— 磁力 / BT 种子 / ed2k 电驴链接交给 Gopeed 引擎下载；支持导入本地 `.torrent` 种子文件、BT Tracker 服务器二级页管理与 DHT 开关，下载中可查看「种子 / 连接 / 节点」概览
 
-- **GitHub 浏览与 README 渲染** —— 浏览仓库文件树 / Releases / 账号仓库列表，README 与更新说明以 GFM Markdown 渲染
+- **GitHub 浏览与 README 渲染** —— 浏览仓库文件树 / Releases / 账号仓库列表，README 与更新说明以 GFM Markdown 渲染；登录后支持只读访问私有仓库（文件 / 源码 ZIP / Release 附件直连 GitHub API，不走镜像）
 
 - **GitHub 下载镜像自动测速** —— 内置五个 gh-proxy 系镜像，下载前并发实测每个镜像的延迟与下载速度，按速度自动选最快（设置页可看 ping / 速度、手动刷新、固定某个或自定义前缀），更新包 / 视频引擎 / Gopeed 内核 / README 图片统一走该镜像
 
 - **通知中心进度** —— 下载进度实时显示为 Windows 通知中心 toast 进度条（多任务聚合 + 实时速度）
 
-- **多种登录方式** —— 内嵌 Chromium 登录 / 一键导入本机浏览器 Cookie / 手动粘贴 Cookie；GitHub 可选 Personal Access Token
+- **多种登录方式** —— 内嵌 Chromium 登录 / 一键导入本机浏览器 Cookie / 手动粘贴 Cookie；GitHub 支持 GitHub App 浏览器登录（Device Flow，需配置后启用）与手动 Personal Access Token
 
 - **Windows 系统集成** —— 原生托盘菜单（亮暗跟随系统配色）、原生文件对话框、剪贴板分享链接检测
 
@@ -127,7 +127,7 @@ Range 分片并发 + 断点续传，B 站高清自动合轨。
 | ----------- | -------------------------------------------------- |
 | 语言          | Kotlin                                             |
 | UI          | Compose Multiplatform（Desktop）+ Material 3         |
-| 持久化         | `sqlite-jdbc`（SQLite）+ `java.util.prefs`           |
+| 持久化         | `sqlite-jdbc`（SQLite）+ 本地 `.properties` 偏好文件（不再写注册表） |
 | 网络          | OkHttp 4.12.0（请求 + 分片下载）                           |
 | 内嵌浏览器       | JCEF 132（Chromium）                                 |
 | 视频预览        | ffplay（FFmpeg 套件，边下边播）+ JavaFX Media（兜底）        |

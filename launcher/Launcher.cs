@@ -110,6 +110,22 @@ namespace YunXDesktop
                 javaOpts.Add("-Djava.library.path=" + appDir);
                 javaOpts.Add("-Dskiko.library.path=" + appDir);
 
+                // 便携版（程序根目录有 portable.marker，安装包构建会排除该文件）：
+                // 偏好从注册表改存 <root>\data\prefs，默认数据根目录也改到 <root>\data，
+                // 这样换电脑把文件夹/U 盘带走后设置、数据库与 Gopeed 内核都还在（#78）。
+                // 安装版没有该标记，行为与原来完全一致（注册表 + 用户目录）。
+                bool portable = File.Exists(Path.Combine(root, "portable.marker"));
+                if (portable)
+                {
+                    string prefsDir = Path.Combine(root, "data", "prefs");
+                    try { Directory.CreateDirectory(prefsDir); } catch { }
+                    javaOpts.Add("-Dyunx.portable=1");
+                    javaOpts.Add("-Dyunx.prefs.dir=" + prefsDir);
+                    javaOpts.Add("-Djava.util.prefs.PreferencesFactory=com.yunx.app.util.FilePreferencesFactory");
+                    // 让首次切换时的注册表旧设置迁移能反射读取 WindowsPreferences
+                    javaOpts.Add("--add-opens=java.prefs/java.util.prefs=ALL-UNNAMED");
+                }
+
                 // JVM 硬崩溃（访问违规等）的现场 hs_err：固定落到用户本地目录。
                 // 默认写「当前工作目录」，便携版若解压在只读位置（Program Files / 只读 U 盘）就写不进去，
                 // 崩溃会彻底没有线索；应用启动时会从该目录把 hs_err 收进诊断包（DiagnosticLog.harvestJvmCrashLogs）。
@@ -439,6 +455,27 @@ namespace YunXDesktop
         /// </summary>
         public static bool ResolveDark()
         {
+            // 便携版：偏好在 <root>\data\prefs 的文件里（java.util.Properties 格式，dark_mode=0/1/2）
+            try
+            {
+                string root = AppDomain.CurrentDomain.BaseDirectory;
+                if (File.Exists(Path.Combine(root, "portable.marker")))
+                {
+                    string prefsFile = Path.Combine(root, "data", "prefs", "yunx%2Fsettings.properties");
+                    if (File.Exists(prefsFile))
+                    {
+                        foreach (string line in File.ReadAllLines(prefsFile))
+                        {
+                            if (!line.StartsWith("dark_mode=", StringComparison.Ordinal)) continue;
+                            string val = line.Substring("dark_mode=".Length).Trim();
+                            if (val == "1") return false;
+                            if (val == "2") return true;
+                            break;
+                        }
+                    }
+                }
+            }
+            catch { }
             try
             {
                 using (var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(

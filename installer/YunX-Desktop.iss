@@ -49,7 +49,8 @@ Name: "chs"; MessagesFile: "ChineseSimplified.isl"
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
 
 [Files]
-Source: "..\release\YunX-Desktop\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+; 排除便携版标记与便携版运行数据：安装版走注册表与 %USERPROFILE% 数据目录
+Source: "..\release\YunX-Desktop\*"; DestDir: "{app}"; Excludes: "portable.marker,data\*"; Flags: recursesubdirs createallsubdirs ignoreversion
 
 [Icons]
 ; MessageBox 之外，Windows 通知（toast）也依赖开始菜单里存在带 AppUserModelID 的快捷方式；

@@ -346,5 +346,9 @@ $totalSize = [math]::Round(((Get-ChildItem $outDir -Recurse -File | Measure-Obje
 Write-Host "  app\: $appSize MB   runtime\: $runtimeSize MB   total: $totalSize MB" -ForegroundColor Green
 
 Write-Host ""
+# 便携版标记：启动器/应用据此把偏好与默认数据放到程序目录（换电脑/换 U 盘设置与 Gopeed 内核都跟着走，issue #78）；
+# 安装包构建（installer\YunX-Desktop.iss）会排除该文件，安装版仍按原行为使用注册表与用户目录。
+Set-Content -Path (Join-Path $outDir "portable.marker") -Value "portable" -Encoding ASCII
+Write-Host "Portable marker written: $(Join-Path $outDir 'portable.marker')" -ForegroundColor Green
 Write-Host "Portable package ready: $outDir" -ForegroundColor Green
 Write-Host "Copy the whole folder anywhere and run YunX-Desktop.exe (no install needed)."

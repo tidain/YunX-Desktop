@@ -17,12 +17,24 @@ import java.util.prefs.Preferences
  *
  * ★ 目录配置存在 [settingsPrefs]（java.util.prefs，与数据目录无关）——否则「把数据目录搬走」之后
  *   就再也读不到「该去哪找数据」了。启动时只读一次，因此改动天然是「重启后生效」。
+ *
+ * ★ 便携版（程序根目录存在 `portable.marker`，见 portable-package.ps1 / 启动器）：
+ *   - 偏好由 [com.yunx.app.util.FilePreferencesFactory] 存到 `<appRoot>/data/prefs`（不写注册表）；
+ *   - 默认数据根目录改为 `<appRoot>/data`（数据库 / 日志 / Gopeed 内核都随文件夹走），
+ *     首次启用时把旧的 `<用户目录>/.yunx-desktop` 里的数据库与内核复制过来（#78）。
  */
 object AppContext {
 
-    /** 应用数据根目录：默认 <用户目录>/.yunx-desktop；可用环境变量 YUNX_DESKTOP_DATA_DIR 覆盖（测试/沙箱环境用） */
+    /** 应用根目录（便携版 = exe 所在目录；开发运行 = 工程目录），供便携版判定与「应用所在目录」预设使用 */
+    val appRootDir: File = resolveAppRoot()
+
+    /** 是否便携版：便携包根目录带 portable.marker（安装包构建会排除它） */
+    val isPortable: Boolean = runCatching { File(appRootDir, "portable.marker").isFile }.getOrDefault(false) ||
+        System.getProperty("yunx.portable") == "1"
+
+    /** 应用数据根目录：默认 <用户目录>/.yunx-desktop（便携版为 <应用根>/data）；可用环境变量 YUNX_DESKTOP_DATA_DIR 覆盖 */
     val dataDir: File = System.getenv("YUNX_DESKTOP_DATA_DIR")?.let { File(it) }
-        ?: File(System.getProperty("user.home"), ".yunx-desktop")
+        ?: if (isPortable) File(appRootDir, "data") else File(System.getProperty("user.home"), ".yunx-desktop")
 
     /** 旧版数据根目录（.yunx-pc）：首次启动时整体迁移到新目录 */
     private val legacyDataDir: File = File(System.getProperty("user.home"), ".yunx-pc")
@@ -45,9 +57,6 @@ object AppContext {
     val xunleiFpPrefs: Preferences = Preferences.userRoot().node("yunx/xunlei_fp")
 
     // ---------- 可在应用内更改的目录 ----------
-
-    /** 应用根目录（便携版 = exe 所在目录；开发运行 = 工程目录），供「储存目录」的「应用所在目录」预设使用 */
-    val appRootDir: File = resolveAppRoot()
 
     /** 数据库目录（`yunx.db` + `credential.key`）：默认 [dataDir]，可改为 <应用根>/data 或自定义 */
     val dbDir: File = resolveConfiguredDir(KEY_DB_DIR, dataDir)
@@ -75,7 +84,35 @@ object AppContext {
     fun init() {
         migrateLegacyDataDir()
         listOf(dataDir, dbDir, cacheDir, downloadTmpDir, mergeDir, filesDir).forEach { it.mkdirs() }
+        migrateLegacyPortableData()
         cleanupMigratedStorage()
+    }
+
+    /**
+     * 便携版默认数据目录切换（#78）：旧便携包的数据在 `<用户目录>/.yunx-desktop`，现在默认
+     * `<appRoot>/data`。只复制数据库/凭证与 Gopeed 内核（不搬下载缓存），且仅当新位置还没有
+     * 数据时执行，避免覆盖用户已有数据；脚本/测试用 `YUNX_DESKTOP_DATA_DIR` 时不做。
+     */
+    private fun migrateLegacyPortableData() {
+        if (!isPortable || System.getenv("YUNX_DESKTOP_DATA_DIR") != null) return
+        val oldRoot = File(System.getProperty("user.home"), ".yunx-desktop")
+        if (!oldRoot.isDirectory || sameDir(oldRoot, dataDir)) return
+        if (sameDir(dbDir, dataDir) && !File(dataDir, "yunx.db").exists()) {
+            listOf("yunx.db", "yunx.db-wal", "yunx.db-shm", "credential.key").forEach { name ->
+                val src = File(oldRoot, name)
+                if (src.isFile) runCatching { src.copyTo(File(dataDir, name), overwrite = false) }
+            }
+            if (File(dataDir, "yunx.db").isFile) {
+                Log.i("YunX-DataDir", "便携版已迁移旧数据库：${oldRoot.absolutePath} -> ${dataDir.absolutePath}")
+            }
+        }
+        val oldEngine = File(oldRoot, "gopeed")
+        val newEngine = File(dataDir, "gopeed")
+        if (oldEngine.isDirectory && !newEngine.exists()) {
+            runCatching { oldEngine.copyRecursively(newEngine, overwrite = false) }
+                .onSuccess { Log.i("YunX-DataDir", "便携版已迁移 Gopeed 内核：${oldEngine.absolutePath} -> ${newEngine.absolutePath}") }
+                .onFailure { Log.w("YunX-DataDir", "迁移 Gopeed 内核失败：${it.message}") }
+        }
     }
 
     /** 「应用所在目录」预设对应的目标目录：<应用根>/data（不直接写在程序根目录里，避免和 app/ runtime/ 混在一起） */

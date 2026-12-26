@@ -32,6 +32,11 @@ import androidx.compose.ui.graphics.toComposeImageBitmap
 // 关掉「退出时弹原生 Error 对话框」这个默认行为（见 application{} 里的 windowErrorHandler）
 @OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
 fun main(args: Array<String>) {
+    // 所有版本统一把偏好存本地文件、不再写注册表：启动器已注入 -Djava.util.prefs.PreferencesFactory，
+    // 这里兜底开发运行（run.ps1）等未经过启动器的场景；必须早于任何 Preferences 访问。
+    if (System.getProperty("java.util.prefs.PreferencesFactory").isNullOrBlank()) {
+        System.setProperty("java.util.prefs.PreferencesFactory", "com.yunx.app.util.FilePreferencesFactory")
+    }
     // 渲染后端：默认 OPENGL（GPU 渲染，动画流畅且文字清晰，2026-09-05 用户实测确认）。
     // 实测数据（125% DPI）：SOFTWARE 每帧 CPU 光栅化约 130 万像素，设置/下载页持续交互只有
     // ~10 FPS 且 UI 线程饱和；DIRECT3D 动画流畅但文字灰度发虚且 hinting 调节无效；

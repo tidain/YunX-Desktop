@@ -18,10 +18,12 @@ import java.util.prefs.Preferences
  * ★ 目录配置存在 [settingsPrefs]（java.util.prefs，与数据目录无关）——否则「把数据目录搬走」之后
  *   就再也读不到「该去哪找数据」了。启动时只读一次，因此改动天然是「重启后生效」。
  *
- * ★ 便携版（程序根目录存在 `portable.marker`，见 portable-package.ps1 / 启动器）：
- *   - 偏好由 [com.yunx.app.util.FilePreferencesFactory] 存到 `<appRoot>/data/prefs`（不写注册表）；
+ * ★ 所有版本的偏好（原 java.util.prefs 注册表）都改由 [com.yunx.app.util.FilePreferencesFactory]
+ *   存本地文件：[dataDir]/prefs（安装版默认 `<用户目录>/.yunx-desktop/prefs`，
+ *   便携版为 `<appRoot>/data/prefs`）；首次启动迁移旧注册表配置并提示重启，二次启动校验后删除注册表条目（#78）。
+ * ★ 便携版判定：程序根目录存在 `portable.marker`（见 portable-package.ps1 / 启动器）时：
  *   - 默认数据根目录改为 `<appRoot>/data`（数据库 / 日志 / Gopeed 内核都随文件夹走），
- *     首次启用时把旧的 `<用户目录>/.yunx-desktop` 里的数据库与内核复制过来（#78）。
+ *     首次启用时把旧的 `<用户目录>/.yunx-desktop` 里的数据库与内核复制过来。
  */
 object AppContext {
 

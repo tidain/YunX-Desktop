@@ -497,6 +497,14 @@
 | 未移植 | 微信解析（#296）、解析历史（#337）、控制中心磁贴（#265）、小红书多码流（#325）、B 站多 P（桌面已有 #88）、多语言（#247）、下载文件名归一化（#215）等 |
 
 ### 9.18 百度网盘下载与登录（上游 #240）
+### 9.18 桌面端新增（非手机端移植）
+
+| 内容 | 桌面实现 |
+| --- | --- |
+| GitHub 浏览器登录 + 私有仓库只读访问（#168 / #29） | `GitHubDeviceAuth`（GitHub App Device Flow，无 client secret）+ `GitHubDownloadAuth`（仅对 `https://api.github.com/repos/` 的 GET/HEAD 附加凭证，私有下载不走镜像）+ `GitHubSignInDialog`；登录后 `/user/repos?visibility=all` 列私有/协作/组织仓库，修复子目录下载漏父路径与空格编码 |
+| 偏好统一本地文件 + 便携版迁移（#78） | 所有版本不再写注册表：`FilePreferencesFactory` 把 `java.util.prefs` 存为 `.properties`（安装版 `%USERPROFILE%\.yunx-desktop\prefs`，便携版 `<程序目录>/data/prefs`）；旧注册表配置两次启动迁移（首次迁移并提示重启，二次校验清单完整性后删除 `HKCU\Software\JavaSoft\Prefs\yunx`） |
+| 网盘品牌图标（#29） | 见 9.17 上方的「网盘品牌图标」条目 |
+
 
 来源：[CYQawa/YunX#240](https://github.com/CYQawa/YunX/pull/240)，移植基于 PR 的
 `4484dffd8540ef5ec9b3ce073f300dff7883ae5b`。

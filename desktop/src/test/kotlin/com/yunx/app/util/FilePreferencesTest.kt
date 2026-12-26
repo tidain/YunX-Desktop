@@ -14,11 +14,19 @@ class FilePreferencesTest {
 
     private val dir: File = Files.createTempDirectory("yunx-prefs-test").toFile()
     private val oldPrefsDir: String? = System.getProperty("yunx.prefs.dir")
+    private val oldMigrate: String? = System.getProperty("yunx.prefs.migrate")
+
+    init {
+        // 单测不触碰本机真实注册表
+        System.setProperty("yunx.prefs.migrate", "0")
+    }
 
     @After
     fun cleanup() {
         if (oldPrefsDir == null) System.clearProperty("yunx.prefs.dir")
         else System.setProperty("yunx.prefs.dir", oldPrefsDir)
+        if (oldMigrate == null) System.clearProperty("yunx.prefs.migrate")
+        else System.setProperty("yunx.prefs.migrate", oldMigrate)
         dir.deleteRecursively()
     }
 
@@ -48,6 +56,15 @@ class FilePreferencesTest {
         assertNull(settings.get("dark_mode", null))
         settings.removeNode()
         assertFalse(root.node("yunx").nodeExists("settings"))
+    }
+
+    @Test
+    fun decodesLegacyRegistryJavaPreferencesEncoding() {
+        // JDK WindowsPreferences.toJavaValueString：大写字母带 / 前缀、\ 表示 /、// 表示 \、/uXXXX 表示 Unicode 码元
+        assertEquals("ABCabc012", PortablePrefsMigrator.decodeJavaPrefsText("/A/B/Cabc012"))
+        assertEquals("https://v4.gh-proxy.org/", PortablePrefsMigrator.decodeJavaPrefsText("https:\\\\v4.gh-proxy.org\\"))
+        assertEquals("中文", PortablePrefsMigrator.decodeJavaPrefsText("/u4e2d/u6587"))
+        assertEquals("a\\b", PortablePrefsMigrator.decodeJavaPrefsText("a//b"))
     }
 
     @Test

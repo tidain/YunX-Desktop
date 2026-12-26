@@ -292,7 +292,8 @@ fun JcefLoginPane(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = browserFailure ?: "请在下方网页中登录，登录成功后自动检测",
+                        text = browserFailure
+                            ?: "请在下方网页中登录，登录成功后自动检测（若页面按钮点击无反应，可改用扫码或底部「自动导入浏览器 Cookie」/「手动粘贴」）",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.weight(1f)

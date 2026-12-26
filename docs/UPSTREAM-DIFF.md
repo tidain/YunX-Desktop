@@ -420,6 +420,7 @@
 | 预览播放器（#183） | **桌面重写**（ExoPlayer → JavaFX）：MP4 走本地回环代理（注入 `Referer`/`UA`/`Cookie` + Range 透传）；HLS 走自研 TS→fMP4 重封装并写本地增长文件实现边下边播（jfxmedia 不播 m3u8、也不吃 HTTP fMP4）。控制条常显：播放/暂停、进度、倍速、静音、全屏 |
 | 抖音隐藏 WebView（#183） | `HeadlessWebView` 重写为 JCEF 隐藏浏览器 + `CefMessageRouter`（`cefQuery` 回传替代 `evaluateJavascript` 回调），仅在 SSR 路线失败时兜底 |
 | 图标 48→40dp（#185） | 视频平台 Logo 40dp；网盘账号头像 48→40dp 对齐 |
+| 网盘品牌图标（#29） | 复用手机端 `res/drawable/logo_*.png` 打包进 `resources/platform_logos/`（随应用分发、不联网加载，来源映射见 `ui/items/PlatformLogos.kt` KDoc）；网盘卡片列表/网格视图统一改为 40dp 图标，未登录整体降透明度，未知平台退回文字首字 |
 | 版本 1.3.0（#186） | `version.txt` / 构建版本号 1.3.0 |
 | 删除弹窗整行可点（#204） | 下载页「删除任务」「删除全部」弹窗的「同时删除本地文件」改为整行 `toggleable`（`Role.Checkbox`），点文字也能切换 |
 | 动效降级（跨里程碑约束） | 新增 `MotionPolicy` + `Motion`：`软件渲染 || 用户开关` 时关闭主 Tab 位移（仅 ≤80ms 淡入）、目录切换淡入时长归零、列表 `animateItem` 关闭、引导页无限漂移改静态、返回顶部按钮缩放取消；设置 → 主题与外观 → 动效 新增「减少动画」开关（持久化、即时生效） |

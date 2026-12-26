@@ -90,7 +90,9 @@ enum class VideoPlatform(
         // ★ 桌面差异：上游因为移动 WebView 过不了 reCAPTCHA Enterprise，只提供「手动填 Cookie」。
         //   桌面 JCEF 是完整的桌面 Chromium（UA / 指纹 / navigator.webdriver 均正常），
         //   这里尝试直接网页登录；若仍被风控拦下，登录页仍可一键切到手动粘贴（见 VideoLoginScreen）。
-        loginUrl = "https://accounts.pixiv.net/login.php",
+        // ★ 必须用现行登录地址 `/login`（旧 `/login.php` 实测打开是「此页不存在」，#108 用户实测）：
+        //   带上 return_to/lang/source/view_type 走 PC 完整登录页，扫二维码 / 账密页面布局才正常。
+        loginUrl = "https://accounts.pixiv.net/login?return_to=https%3A%2F%2Fwww.pixiv.net%2F&lang=zh&source=pc&view_type=page",
         cookieDomain = "pixiv.net",
         loginBenefit = "登录后可解析全部作品（含 R18 与受限作品）；未登录只能拿到一部分公开作品",
         manualCookieOnly = false

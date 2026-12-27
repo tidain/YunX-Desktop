@@ -164,8 +164,8 @@ fun SettingsScreen(
     /** 打开「储存目录」二级页（下载保存目录 / 下载缓存 / 数据库位置） */
     onStorageClick: () -> Unit,
     backupManager: AuthBackupManager,
-    /** 用应用内置下载器下载更新包；fallbackUrl 非空时作为镜像下载失败后的直连回退（URL + 文件名 + 回退直连） */
-    onDownloadUpdateApk: (url: String, fileName: String, fallbackUrl: String?) -> Unit,
+    /** 始终传 GitHub 原始直链，镜像选择和重复任务检查由主界面统一处理。 */
+    onDownloadUpdate: (url: String, fileName: String, useMirror: Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var showThreadsDialog by remember { mutableStateOf(false) }
@@ -822,16 +822,11 @@ fun SettingsScreen(
             release = release,
             onDownloadAsset = { url, name ->
                 updateRelease = null
-                onDownloadUpdateApk(url, name, null)
-                SnackbarController.show("已加入下载 $name")
+                onDownloadUpdate(url, name, false)
             },
-            // 镜像站下载：用当前生效的镜像前缀（自动选最快 / 用户固定），并把 GitHub 直连 URL
-            // 作为 fallbackUrl —— 镜像站失效/失败时自动回退直连（与 GitHub 浏览下载行为一致）
             onDownloadMirrorAsset = { url, name ->
                 updateRelease = null
-                val prefix = GitHubMirror.activePrefix()
-                onDownloadUpdateApk(UpdateChecker.mirrorUrl(url, prefix), name, url)
-                SnackbarController.show("已通过镜像站加入下载 $name")
+                onDownloadUpdate(url, name, true)
             },
             onLater = { updateRelease = null },
             onIgnore = {

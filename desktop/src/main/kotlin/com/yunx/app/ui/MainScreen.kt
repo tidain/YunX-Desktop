@@ -89,6 +89,7 @@ import com.yunx.app.data.network.video.VideoPlatform
 import com.yunx.app.data.download.VideoDownloads
 import com.yunx.app.data.download.BaiduP2pDownloader
 import com.yunx.app.data.update.UpdateChecker
+import com.yunx.app.data.update.UpdateDownloads
 import com.yunx.app.data.db.DownloadTaskEntity
 import com.yunx.app.data.prefs.SettingsRepository
 import com.yunx.app.ui.components.CloseChoice
@@ -685,6 +686,48 @@ fun MainScreen(
         }
     }
 
+    /**
+     * 放在各登录页的提前返回之前，避免退出登录页时重新进入组合、再次检查更新。
+     * 静默口径：网络失败 / 已是最新 / 用户点过「不再提示该版本」的版本 都不打扰；
+     * 只有确实有更新的版本才把 [startupUpdateRelease] 置上，由根部的更新弹窗展示。
+     * 「不再提示该版本」写入的 `ignored_version`（按 tag 记住）与设置页手动检查时是同一个键，
+     * 只跳过这一个版本，将来发布更新的版本仍会提示。
+     */
+    LaunchedEffect(Unit) {
+        val release = runCatching {
+            UpdateChecker.fetchLatestRelease(settings.acceptPrereleaseUpdate)
+        }.getOrNull() ?: return@LaunchedEffect
+        val current = UpdateChecker.currentVersion()
+        if (UpdateChecker.compareVersions(release.tagName, current) <= 0) {
+            return@LaunchedEffect
+        }
+        // 强制更新不受「不再提示该版本」影响（用户之前忽略过也要拦）
+        val mandatory = release.isMandatoryFor(current)
+        if (!mandatory && AppContext.miscPrefs.get("ignored_version", null) == release.tagName) {
+            return@LaunchedEffect
+        }
+        startupUpdateRelease = release
+    }
+
+    val updateDownloads = remember(db) { UpdateDownloads(db.downloadTaskDao()::listAll) }
+    fun downloadUpdate(url: String, name: String, useMirror: Boolean) {
+        scope.launch {
+            val added = updateDownloads.enqueueIfAbsent(url) {
+                downloadManager.enqueue(
+                    url = if (useMirror) UpdateChecker.mirrorUrl(url, GitHubMirror.activePrefix()) else url,
+                    fileName = name,
+                    fallbackUrl = if (useMirror) url else ""
+                )
+            }
+            currentTab = MainTab.Download
+            SnackbarController.show(when {
+                !added -> "下载列表中已有 $name"
+                useMirror -> "已通过镜像站加入下载 $name"
+                else -> "已加入下载 $name"
+            })
+        }
+    }
+
     // 夸克登录页：全屏覆盖（含内嵌 Chromium，见文件末尾的覆盖层组）
     if (showQuarkLogin) {
         QuarkLoginScreen(
@@ -866,29 +909,6 @@ fun MainScreen(
 
     // 启动时按需刷新 GitHub 镜像测速（结果过期或从未测过才跑，避免每次启动都测速）
     LaunchedEffect(Unit) { GitHubMirror.ensureFresh() }
-
-    /**
-     * 启动自动检查更新（整个会话只跑一次）。
-     * 静默口径：网络失败 / 已是最新 / 用户点过「不再提示该版本」的版本 都不打扰；
-     * 只有确实有更新的版本才把 [startupUpdateRelease] 置上，由根部的更新弹窗展示。
-     * 「不再提示该版本」写入的 `ignored_version`（按 tag 记住）与设置页手动检查时是同一个键，
-     * 只跳过这一个版本，将来发布更新的版本仍会提示。
-     */
-    LaunchedEffect(Unit) {
-        val release = runCatching {
-            UpdateChecker.fetchLatestRelease(settings.acceptPrereleaseUpdate)
-        }.getOrNull() ?: return@LaunchedEffect
-        val current = UpdateChecker.currentVersion()
-        if (UpdateChecker.compareVersions(release.tagName, current) <= 0) {
-            return@LaunchedEffect
-        }
-        // 强制更新不受「不再提示该版本」影响（用户之前忽略过也要拦）
-        val mandatory = release.isMandatoryFor(current)
-        if (!mandatory && AppContext.miscPrefs.get("ignored_version", null) == release.tagName) {
-            return@LaunchedEffect
-        }
-        startupUpdateRelease = release
-    }
 
     // 主框架与全屏覆盖层（关于页等）放在同一 Box：覆盖层带过渡动画
     Box(modifier = Modifier.fillMaxSize()) {
@@ -1098,17 +1118,7 @@ fun MainScreen(
                             onDownloadEngineClick = { showDownloadEngine = true },
                             onStorageClick = { showStorage = true },
                             backupManager = backupManager,
-                            onDownloadUpdateApk = { url, name, fallbackUrl ->
-                                scope.launch {
-                                    // 镜像下载传入直连作为回退：镜像主 URL 探测失败时整任务切到原始直连
-                                    downloadManager.enqueue(
-                                        url = url,
-                                        fileName = name,
-                                        fallbackUrl = fallbackUrl ?: ""
-                                    )
-                                    currentTab = MainTab.Download
-                                }
-                            }
+                            onDownloadUpdate = ::downloadUpdate
                         )
                     }
                 }
@@ -1531,26 +1541,13 @@ fun MainScreen(
                 UpdateDialog(
                     currentVersion = UpdateChecker.currentVersion(),
                     release = release,
-                    // 下载走应用内置下载器（与设置页手动检查更新同一条路径），完成后切到下载页看进度
                     onDownloadAsset = { url, name ->
                         startupUpdateRelease = null
-                        scope.launch {
-                            downloadManager.enqueue(url = url, fileName = name)
-                            currentTab = MainTab.Download
-                        }
+                        downloadUpdate(url, name, useMirror = false)
                     },
-                    // 镜像站下载：用当前生效的镜像前缀（自动选最快 / 用户固定），GitHub 直连作为失败回退
                     onDownloadMirrorAsset = { url, name ->
                         startupUpdateRelease = null
-                        val prefix = GitHubMirror.activePrefix()
-                        scope.launch {
-                            downloadManager.enqueue(
-                                url = UpdateChecker.mirrorUrl(url, prefix),
-                                fileName = name,
-                                fallbackUrl = url
-                            )
-                            currentTab = MainTab.Download
-                        }
+                        downloadUpdate(url, name, useMirror = true)
                     },
                     onLater = { startupUpdateRelease = null },
                     onIgnore = {

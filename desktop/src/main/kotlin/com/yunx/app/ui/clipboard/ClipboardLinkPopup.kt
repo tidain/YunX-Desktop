@@ -111,6 +111,7 @@ object ClipboardLinkController {
         SharePlatform.GUANGYA -> "光鸭"
         SharePlatform.ILANZOU -> "蓝奏云优享版"
         SharePlatform.LANZOU -> "蓝奏云"
+        SharePlatform.ALIPAN -> "阿里云盘"
         SharePlatform.GITHUB -> "GitHub"
     }
 }

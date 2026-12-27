@@ -1,7 +1,7 @@
 package com.yunx.app.data.network
 
 /** 网盘平台 */
-enum class SharePlatform { QUARK, UC, XUNLEI, BAIDU, C139, PAN123, PAN115, GUANGYA, ILANZOU, LANZOU, GITHUB }
+enum class SharePlatform { QUARK, UC, XUNLEI, BAIDU, C139, PAN123, PAN115, GUANGYA, ILANZOU, LANZOU, ALIPAN, GITHUB }
 
 /**
  * 解析结果：share_id + 提取码 + 平台。
@@ -52,6 +52,14 @@ object ShareLinkParser {
         Regex("""(?:^|[/.])(?:lanzou[a-z0-9-]*|lan[zs]o[ux]|lanzn)\.(?:com|net|org|cn)/([A-Za-z0-9]+)""", RegexOption.IGNORE_CASE)
     // 蓝奏云提取码参数：?pwd= / ?pass= / ?passcode= / ?password=
     private val pwdInLanzouUrlRegex = Regex("""[?&](?:pwd|pass|passcode|password)=([A-Za-z0-9]+)""", RegexOption.IGNORE_CASE)
+    // 阿里云盘分享链接：www.alipan.com/s/{shareId}[/folder/{folderId}] 与历史域名 www.aliyundrive.com/s/{shareId}[/folder/{folderId}]
+    // 前置边界 (?:^|[/.]) 避免误匹配恶意后缀域名（如 evilalipan.com）。
+    private val alipanShareIdRegex =
+        Regex("""(?:^|[/.])(?:alipan|aliyundrive)\.com/s/([A-Za-z0-9_-]+)""", RegexOption.IGNORE_CASE)
+    // 阿里云盘提取码参数：?pwd= / ?password= / ?share_pwd=
+    private val pwdInAlipanUrlRegex = Regex("""[?&](?:pwd|password|share_pwd)=([A-Za-z0-9]+)""", RegexOption.IGNORE_CASE)
+    // 阿里云盘分享文案兼容空格分隔提取码（如「提取码 ab12」或「提取码: ab12」）
+    private val pwdInAlipanTextRegex = Regex("""(?:提取码|访问码|密码)[：:\s]+([A-Za-z0-9]{4,8})""")
     private val pwdInUrlRegex = Regex("""[?&]pwd=([A-Za-z0-9]+)""")
     private val pwdInTextRegex = Regex("""(?:提取码|访问码|密码)[：:]\s*([A-Za-z0-9]{4,8})""")
 
@@ -138,6 +146,12 @@ object ShareLinkParser {
             val pwd = pwdInLanzouUrlRegex.find(url)?.groupValues?.getOrNull(1)
                 ?: pwdInTextRegex.find(text)?.groupValues?.getOrNull(1)
             return ParsedShare(shareId = sid, pwd = pwd, platform = SharePlatform.LANZOU)
+        }
+        // 阿里云盘链接（支持 alipan.com 与 aliyundrive.com 及可选 /folder/{folderId}）
+        alipanShareIdRegex.find(url)?.groupValues?.getOrNull(1)?.let { sid ->
+            val pwd = pwdInAlipanUrlRegex.find(url)?.groupValues?.getOrNull(1)
+                ?: pwdInAlipanTextRegex.find(text)?.groupValues?.getOrNull(1)
+            return ParsedShare(shareId = sid, pwd = pwd, platform = SharePlatform.ALIPAN)
         }
         return null
     }

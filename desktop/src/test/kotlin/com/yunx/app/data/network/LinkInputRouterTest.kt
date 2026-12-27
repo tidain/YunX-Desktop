@@ -41,5 +41,13 @@ class LinkInputRouterTest {
             LinkInputRouter.Target.RESOLVE,
             LinkInputRouter.targetOf("绝对有效 咐置松君杂货铺叩苓")
         )
+        assertEquals(
+            LinkInputRouter.Target.RESOLVE,
+            LinkInputRouter.targetOf("https://www.alipan.com/s/Abc123Def45")
+        )
+        assertEquals(
+            LinkInputRouter.Target.RESOLVE,
+            LinkInputRouter.targetOf("https://www.aliyundrive.com/s/Abc123Def45 提取码：a1B2")
+        )
     }
 }

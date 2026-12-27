@@ -655,6 +655,7 @@ internal fun bookmarkPlatformLabel(platform: String): String = when (platform) {
     "GUANGYA" -> "光鸭云盘"
     "ILANZOU" -> "蓝奏云优享版"
     "LANZOU" -> "蓝奏云"
+    "ALIPAN" -> "阿里云盘"
     "GITHUB" -> "GitHub"
     else -> "网盘"
 }

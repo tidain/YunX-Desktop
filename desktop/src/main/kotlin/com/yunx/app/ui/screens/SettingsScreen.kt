@@ -124,6 +124,7 @@ private val threadPlatformSections = listOf(
             ThreadPlatform(DownloadPlatform.GUANGYA, "光鸭云盘"),
             ThreadPlatform(DownloadPlatform.ILANZOU, "蓝奏云优享版"),
             ThreadPlatform(DownloadPlatform.LANZOU, "蓝奏云"),
+            ThreadPlatform(DownloadPlatform.ALIPAN, "阿里云盘"),
         )
     ),
     ThreadPlatformSection(

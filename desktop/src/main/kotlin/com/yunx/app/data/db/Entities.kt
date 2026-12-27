@@ -132,6 +132,20 @@ data class LanzouAccountEntity(
     override val remark: String = ""
 ) : MultiAccountEntity
 
+/** 阿里云盘登录凭证（accessToken / refreshToken 列级加密落库，支持自动续期、个人盘管理、转存与登录态下载）。 */
+data class AlipanAccountEntity(
+    override val id: String = "alipan",
+    val accessToken: String = "",
+    val refreshToken: String = "",
+    val defaultDriveId: String = "",
+    val resourceDriveId: String = "",
+    val userId: String = "",
+    override val nickname: String = "",
+    override val updatedAt: Long = System.currentTimeMillis(),
+    override val isPrimary: Boolean = true,
+    override val remark: String = ""
+) : MultiAccountEntity
+
 /** 下载任务（持久化，断点续传依赖 part 文件 + 已下载大小）。 */
 data class DownloadTaskEntity(
     val id: Long = 0,

@@ -8,6 +8,8 @@ import com.yunx.app.data.db.GuangYaAccountDao
 import com.yunx.app.data.db.GuangYaAccountEntity
 import com.yunx.app.data.db.ILanzouAccountDao
 import com.yunx.app.data.db.ILanzouAccountEntity
+import com.yunx.app.data.db.AlipanAccountDao
+import com.yunx.app.data.db.AlipanAccountEntity
 import com.yunx.app.data.db.LanzouAccountDao
 import com.yunx.app.data.db.LanzouAccountEntity
 import com.yunx.app.data.db.Pan115AccountDao
@@ -49,6 +51,7 @@ class AuthBackupManager(
     private val guangyaDao: GuangYaAccountDao,
     private val ilanzouDao: ILanzouAccountDao,
     private val lanzouDao: LanzouAccountDao,
+    private val alipanDao: AlipanAccountDao,
     private val videoAccountDao: VideoAccountDao
 ) {
 
@@ -183,6 +186,19 @@ class AuthBackupManager(
                 JSONObject()
                     .put("platform", "lanzou")
                     .put("cookie", a.cookie)
+                    .put("nickname", a.nickname)
+                    .put("updatedAt", a.updatedAt)
+            )
+        }
+        alipanDao.getAccount()?.let { a ->
+            if (!onlyLoggedIn || a.accessToken.isNotBlank() || a.refreshToken.isNotBlank()) accounts.put(
+                JSONObject()
+                    .put("platform", "alipan")
+                    .put("accessToken", a.accessToken)
+                    .put("refreshToken", a.refreshToken)
+                    .put("defaultDriveId", a.defaultDriveId)
+                    .put("resourceDriveId", a.resourceDriveId)
+                    .put("userId", a.userId)
                     .put("nickname", a.nickname)
                     .put("updatedAt", a.updatedAt)
             )
@@ -392,6 +408,24 @@ class AuthBackupManager(
                         lanzouDao.upsert(
                             LanzouAccountEntity(
                                 id = "lanzou", cookie = c,
+                                nickname = obj.optString("nickname"),
+                                updatedAt = obj.optLong("updatedAt", System.currentTimeMillis())
+                            )
+                        ); count++
+                    }
+                }
+                "alipan" -> {
+                    val at = obj.optString("accessToken")
+                    val rt = obj.optString("refreshToken")
+                    if (at.isNotBlank() || rt.isNotBlank()) {
+                        alipanDao.upsert(
+                            AlipanAccountEntity(
+                                id = "alipan",
+                                accessToken = at,
+                                refreshToken = rt,
+                                defaultDriveId = obj.optString("defaultDriveId"),
+                                resourceDriveId = obj.optString("resourceDriveId"),
+                                userId = obj.optString("userId"),
                                 nickname = obj.optString("nickname"),
                                 updatedAt = obj.optLong("updatedAt", System.currentTimeMillis())
                             )

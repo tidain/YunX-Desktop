@@ -17,6 +17,7 @@ import com.yunx.app.data.db.LinkHistoryEntity
 import com.yunx.app.data.download.DownloadManager
 import com.yunx.app.data.download.DownloadPlatform
 import com.yunx.app.data.download.DownloadSource
+import com.yunx.app.data.network.AlipanConstants
 import com.yunx.app.data.network.BaiduConstants
 import com.yunx.app.data.network.C139Constants
 import com.yunx.app.data.network.GitHubApi
@@ -45,6 +46,8 @@ import com.yunx.app.data.network.model.DownloadLink
 import com.yunx.app.data.network.model.ShareFile
 import com.yunx.app.data.network.model.ShareSession
 import com.yunx.app.data.prefs.SettingsRepository
+import com.yunx.app.data.repository.AlipanAccountRepository
+import com.yunx.app.data.repository.AlipanResolveRepository
 import com.yunx.app.data.repository.BaiduAccountRepository
 import com.yunx.app.data.repository.BaiduResolveRepository
 import com.yunx.app.data.repository.C139AccountRepository
@@ -106,6 +109,8 @@ class ResolveViewModel(
     private val ilanzouResolveRepository: ILanzouResolveRepository,
     private val lanzouAccountRepository: LanzouAccountRepository,
     private val lanzouResolveRepository: LanzouResolveRepository,
+    private val alipanAccountRepository: AlipanAccountRepository,
+    private val alipanResolveRepository: AlipanResolveRepository,
     private val downloadManager: DownloadManager,
     private val bookmarkDao: BookmarkDao,
     private val linkHistoryDao: LinkHistoryDao,
@@ -191,7 +196,8 @@ class ResolveViewModel(
             currentPlatform == SharePlatform.C139 ||
             currentPlatform == SharePlatform.PAN123 ||
             currentPlatform == SharePlatform.PAN115 ||
-            currentPlatform == SharePlatform.GUANGYA
+            currentPlatform == SharePlatform.GUANGYA ||
+            currentPlatform == SharePlatform.ALIPAN
 
     /** 当前分享是否为迅雷（UI 选择迅雷版转存目录选择器） */
     val isSaveXunlei: Boolean
@@ -224,6 +230,10 @@ class ResolveViewModel(
     /** 当前分享是否为光鸭云盘（UI 选择光鸭版转存目录选择器） */
     val isSaveGuangYa: Boolean
         get() = currentPlatform == SharePlatform.GUANGYA
+
+    /** 当前分享是否为阿里云盘（UI 选择阿里云盘版转存目录选择器） */
+    val isSaveAlipan: Boolean
+        get() = currentPlatform == SharePlatform.ALIPAN
 
     /** 请求转存：记录目标文件并打开目录选择弹窗 */
     fun requestSave(file: ShareFile) {
@@ -355,6 +365,22 @@ class ResolveViewModel(
                         guangyaResolveRepository.transferFile(s, file, toDirFid, credential)
                             .onSuccess {
                                 saveMessage = "已保存到光鸭云盘"
+                                saveTarget = null
+                            }
+                            .onFailure {
+                                saveMessage = it.message ?: "转存失败"
+                            }
+                    }
+                    SharePlatform.ALIPAN -> {
+                        // 阿里云盘保存到个人盘：v3/batch /file/copy（accessToken + shareToken）
+                        val credential = currentCredential()
+                        if (credential.isNullOrBlank()) {
+                            saveMessage = "请先登录阿里云盘"
+                            return@launch
+                        }
+                        alipanResolveRepository.transferFile(s, file, toDirFid, credential)
+                            .onSuccess {
+                                saveMessage = "已保存到阿里云盘"
                                 saveTarget = null
                             }
                             .onFailure {
@@ -507,6 +533,12 @@ class ResolveViewModel(
                             SharePlatform.ILANZOU -> {
                                 // 蓝奏优享批量转存到根目录（folderId "0"）
                                 ilanzouResolveRepository.transferFile(s, file, "0", credential, batchChecked)
+                            }
+                            SharePlatform.ALIPAN -> {
+                                // 阿里云盘批量转存到根目录（parent_file_id "root"）
+                                alipanResolveRepository.transferFile(
+                                    s, file, AlipanConstants.ROOT_PARENT_ID, credential, batchChecked
+                                ).getOrThrow()
                             }
                             else -> {
                                 resolveRepository.saveToCloud(
@@ -754,6 +786,7 @@ class ResolveViewModel(
         SharePlatform.GUANGYA -> guangyaAccountRepository.ensureAccessToken()
         SharePlatform.ILANZOU -> ilanzouAccountRepository.getAccount()?.appToken
         SharePlatform.LANZOU -> lanzouAccountRepository.getAccount()?.cookie
+        SharePlatform.ALIPAN -> alipanAccountRepository.ensureAccessToken()
         SharePlatform.GITHUB -> null
         else -> accountRepository.getAccount()?.cookie
     }
@@ -768,6 +801,7 @@ class ResolveViewModel(
         SharePlatform.GUANGYA -> guangyaResolveRepository
         SharePlatform.ILANZOU -> ilanzouResolveRepository
         SharePlatform.LANZOU -> lanzouResolveRepository
+        SharePlatform.ALIPAN -> alipanResolveRepository
         else -> resolveRepository
     }
 
@@ -791,6 +825,7 @@ class ResolveViewModel(
             SharePlatform.GUANGYA -> guangyaAccountRepository.allCredentials()
             SharePlatform.ILANZOU -> ilanzouAccountRepository.allCredentials()
             SharePlatform.LANZOU -> lanzouAccountRepository.allCredentials()
+            SharePlatform.ALIPAN -> alipanAccountRepository.allCredentials()
             else -> emptyList()
         }.filter { it.isNotBlank() }
         return credentials.ifEmpty { listOf(fallback) }
@@ -836,6 +871,7 @@ class ResolveViewModel(
         SharePlatform.GUANGYA -> ""
         SharePlatform.ILANZOU -> ""
         SharePlatform.LANZOU -> ""
+        SharePlatform.ALIPAN -> AlipanConstants.ROOT_PARENT_ID
         SharePlatform.GITHUB -> "github:root"
         else -> QuarkConstants.DEFAULT_PDIR_FID
     }
@@ -850,6 +886,7 @@ class ResolveViewModel(
         SharePlatform.GUANGYA -> "光鸭云盘"
         SharePlatform.ILANZOU -> "蓝奏云优享版"
         SharePlatform.LANZOU -> "蓝奏云"
+        SharePlatform.ALIPAN -> "阿里云盘"
         SharePlatform.GITHUB -> "GitHub"
         else -> "夸克网盘"
     }
@@ -1900,6 +1937,7 @@ class ResolveViewModel(
         val isGuangYa = currentPlatform == SharePlatform.GUANGYA
         val isILanzou = currentPlatform == SharePlatform.ILANZOU
         val isLanzou = currentPlatform == SharePlatform.LANZOU
+        val isAlipan = currentPlatform == SharePlatform.ALIPAN
         val isQuark = currentPlatform == SharePlatform.QUARK
         // 下载来源平台：按平台应用下载线程数设置
         val platform = when {
@@ -1912,6 +1950,7 @@ class ResolveViewModel(
             isGuangYa -> DownloadPlatform.GUANGYA
             isILanzou -> DownloadPlatform.ILANZOU
             isLanzou -> DownloadPlatform.LANZOU
+            isAlipan -> DownloadPlatform.ALIPAN
             else -> DownloadPlatform.QUARK
         }
         // 【关键修复】夸克/UC 共用 __puus：取链与下载必须用同一份已刷新 Cookie（AlistGo/alist#830 类缺陷）
@@ -1951,6 +1990,11 @@ class ResolveViewModel(
             isPan123 -> mapOf(
                 "User-Agent" to Pan123Constants.WEB_UA,
                 "Referer" to Pan123Constants.DOWNLOAD_REFERER
+            )
+            // 阿里云盘 OSS4 直链签名绑定精确 Referer（aliyundrive.com/ 或 alipan.com/），按取链探测结果下发，不附加 Origin
+            isAlipan -> mapOf(
+                "User-Agent" to AlipanConstants.WEB_UA,
+                "Referer" to link.referer.ifBlank { AlipanConstants.DOWNLOAD_REFERER_PRIMARY }
             )
             // 光鸭直链为签名 CDN 地址，下载带 UA + Referer，且不携带 Authorization/Cookie
             isGuangYa -> mapOf(
@@ -2019,10 +2063,15 @@ class ResolveViewModel(
             } else {
                 altLink.downloadUrl
             }
-            val headersForAlt = if (headers.containsKey("Cookie")) {
-                headers + ("Cookie" to altCred)
+            val baseHeaders = if (altLink.referer.isNotBlank()) {
+                headers + ("Referer" to altLink.referer)
             } else {
                 headers
+            }
+            val headersForAlt = if (baseHeaders.containsKey("Cookie")) {
+                baseHeaders + ("Cookie" to altCred)
+            } else {
+                baseHeaders
             }
             DownloadSource(url, headersForAlt)
         }
@@ -2124,6 +2173,8 @@ class ResolveViewModel(
         private val ilanzouResolveRepository: ILanzouResolveRepository,
         private val lanzouAccountRepository: LanzouAccountRepository,
         private val lanzouResolveRepository: LanzouResolveRepository,
+        private val alipanAccountRepository: AlipanAccountRepository,
+        private val alipanResolveRepository: AlipanResolveRepository,
         private val downloadManager: DownloadManager,
         private val bookmarkDao: BookmarkDao,
         private val linkHistoryDao: LinkHistoryDao,
@@ -2149,6 +2200,7 @@ class ResolveViewModel(
                 guangyaAccountRepository, guangyaResolveRepository,
                 ilanzouAccountRepository, ilanzouResolveRepository,
                 lanzouAccountRepository, lanzouResolveRepository,
+                alipanAccountRepository, alipanResolveRepository,
                 downloadManager,
                 bookmarkDao,
                 linkHistoryDao,

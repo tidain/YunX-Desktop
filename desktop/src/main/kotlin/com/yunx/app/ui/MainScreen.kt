@@ -69,6 +69,7 @@ import com.yunx.app.data.download.ChunkDownloader
 import com.yunx.app.data.download.DownloadManager
 import com.yunx.app.data.download.DownloadPlatform
 import com.yunx.app.data.gopeed.GopeedEngine
+import com.yunx.app.data.network.AlipanApi
 import com.yunx.app.data.network.BaiduApi
 import com.yunx.app.data.network.C139Api
 import com.yunx.app.data.network.GitHubApi
@@ -98,6 +99,8 @@ import com.yunx.app.util.CookieCleaner
 import com.yunx.app.util.DesktopActions
 import com.yunx.app.util.TrayManager
 import com.yunx.app.data.repository.AccountDirectory
+import com.yunx.app.data.repository.AlipanAccountRepository
+import com.yunx.app.data.repository.AlipanResolveRepository
 import com.yunx.app.data.repository.BaiduAccountRepository
 import com.yunx.app.data.repository.BaiduResolveRepository
 import com.yunx.app.data.repository.C139AccountRepository
@@ -124,6 +127,7 @@ import com.yunx.app.ui.clipboard.ClipboardLinkPopup
 import com.yunx.app.ui.components.BrowserHookController
 import com.yunx.app.ui.components.FadeAlertDialog
 import com.yunx.app.ui.components.OverlayDialogHost
+import com.yunx.app.ui.login.AlipanLoginScreen
 import com.yunx.app.ui.login.BaiduLoginScreen
 import com.yunx.app.ui.login.C139LoginScreen
 import com.yunx.app.ui.login.GuangYaLoginScreen
@@ -159,6 +163,8 @@ import com.yunx.app.ui.screens.SupportScreen
 import com.yunx.app.ui.screens.ThemeScreen
 import com.yunx.app.ui.screens.UpdateDialog
 import com.yunx.app.ui.viewmodel.AnnouncementViewModel
+import com.yunx.app.ui.viewmodel.AlipanAccountViewModel
+import com.yunx.app.ui.viewmodel.AlipanCloudViewModel
 import com.yunx.app.ui.viewmodel.BaiduAccountViewModel
 import com.yunx.app.ui.viewmodel.BaiduCloudViewModel
 import com.yunx.app.ui.viewmodel.BookmarkViewModel
@@ -231,6 +237,7 @@ fun MainScreen(
     var showGuangYaLogin by rememberSaveable { mutableStateOf(false) }
     var showILanzouLogin by rememberSaveable { mutableStateOf(false) }
     var showLanzouLogin by rememberSaveable { mutableStateOf(false) }
+    var showAlipanLogin by rememberSaveable { mutableStateOf(false) }
     var showAbout by rememberSaveable { mutableStateOf(false) }
     var showSupport by rememberSaveable { mutableStateOf(false) }
     var showTheme by rememberSaveable { mutableStateOf(false) }
@@ -316,6 +323,10 @@ fun MainScreen(
     val lanzouRepository = remember {
         LanzouAccountRepository(db.lanzouAccountDao(), lanzouApi)
     }
+    val alipanApi = remember { AlipanApi() }
+    val alipanRepository = remember {
+        AlipanAccountRepository(db.alipanAccountDao(), alipanApi)
+    }
     // 光鸭业务 API 的 did 头需要同步取设备标识：注入账号仓库缓存的 deviceId
     // （getAccount 是挂起函数，仓库另有非挂起 cachedDeviceId() 供这里同步取用）
     guangyaApi.deviceIdProvider = { guangyaRepository.cachedDeviceId() }
@@ -331,6 +342,7 @@ fun MainScreen(
             db.guangyaAccountDao(),
             db.ilanzouAccountDao(),
             db.lanzouAccountDao(),
+            db.alipanAccountDao(),
             db.videoAccountDao()
         )
     }
@@ -432,6 +444,9 @@ fun MainScreen(
     val lanzouViewModel: LanzouAccountViewModel = viewModel(
         factory = LanzouAccountViewModel.Factory(lanzouRepository)
     )
+    val alipanViewModel: AlipanAccountViewModel = viewModel(
+        factory = AlipanAccountViewModel.Factory(alipanRepository)
+    )
     // 多账号目录：10 个平台统一的「列表 / 设主账号 / 改备注 / 退出单个账号」
     val accountDirectory = remember(db) { AccountDirectory(db) }
     val multiAccountViewModel: MultiAccountViewModel = viewModel(
@@ -475,6 +490,7 @@ fun MainScreen(
                 DownloadPlatform.GUANGYA -> { guangyaViewModel.beginAddAccount(); showGuangYaLogin = true }
                 DownloadPlatform.ILANZOU -> { ilanzouViewModel.beginAddAccount(); showILanzouLogin = true }
                 DownloadPlatform.LANZOU -> { lanzouViewModel.beginAddAccount(); showLanzouLogin = true }
+                DownloadPlatform.ALIPAN -> { alipanViewModel.beginAddAccount(); showAlipanLogin = true }
             }
         }
     }
@@ -581,7 +597,8 @@ fun MainScreen(
             pan123Api, { pan123Repository.getAccount()?.accessToken },
             pan115Api, { pan115Repository.getAccount()?.cookie },
             guangyaApi, { guangyaRepository.getAccount() },
-            ilanzouApi, { ilanzouRepository.getAccount() }
+            ilanzouApi, { ilanzouRepository.getAccount() },
+            alipanApi, { alipanRepository.ensureValidAccount().getOrNull() }
         )
     )
     val xunleiResolveRepository = remember {
@@ -626,6 +643,17 @@ fun MainScreen(
     val lanzouResolveRepository = remember {
         LanzouResolveRepository(lanzouApi)
     }
+    val alipanResolveRepository = remember {
+        AlipanResolveRepository(alipanApi, alipanRepository)
+    }
+    val alipanCloudViewModel: AlipanCloudViewModel = viewModel(
+        factory = AlipanCloudViewModel.Factory(
+            alipanApi,
+            alipanRepository,
+            alipanResolveRepository,
+            downloadManager
+        )
+    )
     val resolveViewModel: ResolveViewModel = viewModel(
         factory = ResolveViewModel.Factory(
             repository,
@@ -648,6 +676,8 @@ fun MainScreen(
             ilanzouResolveRepository,
             lanzouRepository,
             lanzouResolveRepository,
+            alipanRepository,
+            alipanResolveRepository,
             downloadManager,
             db.bookmarkDao(),
             db.linkHistoryDao(),
@@ -676,6 +706,7 @@ fun MainScreen(
     val guangyaAccount by guangyaViewModel.guangyaAccount.collectAsState()
     val ilanzouAccount by ilanzouViewModel.ilanzouAccount.collectAsState()
     val lanzouAccount by lanzouViewModel.lanzouAccount.collectAsState()
+    val alipanAccount by alipanViewModel.account.collectAsState()
 
     // 解析页发起下载后，自动切换到「下载」Tab
     LaunchedEffect(resolveViewModel.downloadStarted) {
@@ -767,6 +798,16 @@ fun MainScreen(
             viewModel = pan115ViewModel,
             onBack = { pan115ViewModel.cancelAddAccount(); showPan115Login = false },
             onSaved = { showPan115Login = false }
+        )
+        return
+    }
+
+    // 阿里云盘登录页：全屏覆盖（JCEF 网页登录抓 localStorage.token 或手动粘贴 Token）
+    if (showAlipanLogin) {
+        AlipanLoginScreen(
+            viewModel = alipanViewModel,
+            onBack = { alipanViewModel.cancelAddAccount(); showAlipanLogin = false },
+            onSaved = { showAlipanLogin = false; driveQuotaViewModel.loadAll() }
         )
         return
     }
@@ -999,6 +1040,7 @@ fun MainScreen(
                             pan123CloudViewModel,
                             pan115CloudViewModel,
                             guangyaCloudViewModel,
+                            alipanCloudViewModel,
                             // 主页快捷方式（实验性功能，默认关闭）：复用收藏仓库数据源
                             homeShortcutsEnabled = homeShortcutsEnabled,
                             homeShortcuts = bookmarks,
@@ -1025,6 +1067,7 @@ fun MainScreen(
                             guangyaAccount = guangyaAccount,
                             ilanzouAccount = ilanzouAccount,
                             lanzouAccount = lanzouAccount,
+                            alipanAccount = alipanAccount,
                             quarkCloudViewModel = quarkCloudViewModel,
                             ucCloudViewModel = ucCloudViewModel,
                             xunleiCloudViewModel = xunleiCloudViewModel,
@@ -1035,6 +1078,7 @@ fun MainScreen(
                             guangyaCloudViewModel = guangyaCloudViewModel,
                             ilanzouCloudViewModel = ilanzouCloudViewModel,
                             lanzouCloudViewModel = lanzouCloudViewModel,
+                            alipanCloudViewModel = alipanCloudViewModel,
                             driveQuotaViewModel = driveQuotaViewModel,
                             multiAccount = multiAccountViewModel,
                             videoLoginState = videoLoginState,
@@ -1068,6 +1112,8 @@ fun MainScreen(
                             onILanzouLogout = { ilanzouViewModel.logout() },
                             onLanzouLogin = { showLanzouLogin = true },
                             onLanzouLogout = { lanzouViewModel.logout() },
+                            onAlipanLogin = { showAlipanLogin = true },
+                            onAlipanLogout = { alipanViewModel.logout() },
                             githubHasToken = githubHasTokenState,
                             onGitHubTokenClick = { showGitHubTokenDialog = true },
                             // 已配置 Token 点卡片主体：用 GET /user 取 login，经统一解析入口进入该账号仓库列表

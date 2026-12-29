@@ -2,6 +2,8 @@ package com.yunx.app.data.repository
 
 import com.yunx.app.data.db.AlipanAccountDao
 import com.yunx.app.data.db.AlipanAccountEntity
+import com.yunx.app.data.db.resolveAccountSlot
+import com.yunx.app.data.download.DownloadPlatform
 import com.yunx.app.data.network.AlipanApi
 import com.yunx.app.data.network.AlipanApiException
 import com.yunx.app.data.network.AlipanConstants
@@ -33,8 +35,11 @@ class AlipanAccountRepository(
 
     suspend fun getAccounts(): List<AlipanAccountEntity> = dao.getAccounts()
 
-    /** 解析用户输入（refresh_token / localStorage token JSON / access_token），校验并保存账号。 */
-    suspend fun loginWithInput(rawInput: String): Result<AlipanAccountEntity> = runCatching {
+    /**
+     * 解析用户输入（refresh_token / localStorage token JSON / access_token），校验并保存账号。
+     * [newAccount] 为 true 时按项目多账号约定新增独立非主账号行；为 false 时覆盖当前主账号（或同 userId 已有账号行）。
+     */
+    suspend fun loginWithInput(rawInput: String, newAccount: Boolean = false): Result<AlipanAccountEntity> = runCatching {
         val parsed = parseCredentialInput(rawInput)
         var accessToken = parsed.accessToken
         var refreshToken = parsed.refreshToken
@@ -63,14 +68,20 @@ class AlipanAccountRepository(
             if (resourceDriveId.isBlank()) resourceDriveId = info.resourceDriveId
         }
         val existingAccounts = dao.getAccounts()
-        val matchedExisting = existingAccounts.firstOrNull {
-            (userId.isNotBlank() && it.userId == userId) || (existingAccounts.size == 1 && it.id == "alipan" && it.userId.isBlank())
+        val primaryExisting = existingAccounts.firstOrNull { it.isPrimary } ?: existingAccounts.firstOrNull()
+        val matchedExisting = if (!newAccount && userId.isNotBlank()) {
+            existingAccounts.firstOrNull { it.userId == userId }
+        } else {
+            null
         }
-        val entityId = matchedExisting?.id ?: if (existingAccounts.isEmpty()) "alipan" else {
-            "alipan_${userId.ifBlank { System.currentTimeMillis().toString() }}"
+        // 复用项目统一多账号槽位规则：日常登录覆盖现有主账号保留 id/主标记/备注；添加账号使用新非主槽位
+        val slot = if (matchedExisting != null) {
+            resolveAccountSlot(DownloadPlatform.ALIPAN, matchedExisting, newAccount = false)
+        } else {
+            resolveAccountSlot(DownloadPlatform.ALIPAN, primaryExisting, newAccount)
         }
         val entity = AlipanAccountEntity(
-            id = entityId,
+            id = slot.id,
             accessToken = accessToken,
             refreshToken = refreshToken,
             defaultDriveId = defaultDriveId,
@@ -78,8 +89,8 @@ class AlipanAccountRepository(
             userId = userId,
             nickname = nickname.ifBlank { "阿里云盘用户" },
             updatedAt = System.currentTimeMillis(),
-            isPrimary = true,
-            remark = matchedExisting?.remark.orEmpty()
+            isPrimary = slot.isPrimary,
+            remark = slot.remark
         )
         dao.upsert(entity)
         entity
@@ -147,8 +158,10 @@ class AlipanAccountRepository(
                 return@withLock latest
             }
             val latestKey = "${latest.id}:${latest.updatedAt}"
-            if (!driveBackfillAttempted.add(latestKey)) return@withLock latest
+            if (latestKey in driveBackfillAttempted) return@withLock latest
+            // 仅在接口成功响应后才记录本次尝试：瞬时网络失败允许下次调用重试；成功但账号本身无资源库则不再重复请求
             val info = runCatching { api.getUserInfo(latest.accessToken) }.getOrNull() ?: return@withLock latest
+            driveBackfillAttempted.add(latestKey)
             val mergedDefault = latest.defaultDriveId.ifBlank { info.defaultDriveId.ifBlank { info.backupDriveId } }
             val mergedResource = latest.resourceDriveId.ifBlank { info.resourceDriveId }
             val mergedUserId = latest.userId.ifBlank { info.userId }

@@ -210,6 +210,8 @@ class AlipanCloudViewModel(
                 api.createFolder(acc.accessToken, driveId, currentDirFid, trimmed, userId = acc.userId, refreshToken = acc.refreshToken)
             }.onSuccess {
                 message = "已新建文件夹「$trimmed」"
+                isSearching = false
+                searchKeyword = ""
                 loadDir(currentDirFid)
             }.onFailure {
                 message = "新建失败：${it.message}"

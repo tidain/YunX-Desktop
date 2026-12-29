@@ -348,4 +348,66 @@ class AlipanResolveRepositoryTest {
         authedRepo.cleanupTempDir("saved-fid-9", "at-live")
         assertEquals(5, server.requestCount)
     }
+
+    @Test
+    fun fallbackTempTransferCleansUpWhenPersonalDownloadLinkFails() = runBlocking {
+        val fakeDao = object : com.yunx.app.data.db.AlipanAccountDao {
+            private val acc = com.yunx.app.data.db.AlipanAccountEntity(
+                id = "alipan", accessToken = "at-live", refreshToken = "rt-live",
+                defaultDriveId = "def-1", resourceDriveId = "res-1", userId = "u1", nickname = "用户"
+            )
+            override fun observeAccount() = kotlinx.coroutines.flow.flowOf(acc)
+            override fun observeAccounts() = kotlinx.coroutines.flow.flowOf(listOf(acc))
+            override suspend fun upsert(account: com.yunx.app.data.db.AlipanAccountEntity) {}
+            override suspend fun getAccount() = acc
+            override suspend fun getAccounts() = listOf(acc)
+            override suspend fun setPrimary(id: String) {}
+            override suspend fun updateRemark(id: String, remark: String) {}
+            override suspend fun deleteById(id: String) {}
+            override suspend fun clear() {}
+        }
+        val api = AlipanApi(clientProvider = { redirectToMock(server) })
+        val authedRepo = AlipanResolveRepository(api, AlipanAccountRepository(fakeDao, api))
+        val file = ShareFile("f-broken", "broken.zip", 2048L, false, "root", "")
+        val session = com.yunx.app.data.network.model.ShareSession("sid-2", "st-2", "损坏文件")
+
+        // 1. 直接取分享直链被拒
+        server.enqueue(json(JSONObject().put("code", "ForbiddenNoPermission.File").put("message", "forbidden"), code = 403))
+        // 2. 根目录已有 .yunx_temp
+        server.enqueue(
+            json(
+                JSONObject().put(
+                    "items",
+                    JSONArray().put(JSONObject().put("file_id", "tmp-dir-2").put("name", AlipanConstants.TEMP_DIR_NAME).put("type", "folder"))
+                ).put("next_marker", "")
+            )
+        )
+        // 3. 转存成功
+        server.enqueue(
+            json(
+                JSONObject().put(
+                    "responses",
+                    JSONArray().put(JSONObject().put("id", "0").put("status", 201).put("body", JSONObject().put("file_id", "saved-fid-2")))
+                )
+            )
+        )
+        // 4. 取个人盘直链失败
+        server.enqueue(json(JSONObject().put("code", "InternalError").put("message", "server busy"), code = 500))
+        // 5. 自动清理刚转存的临时文件
+        server.enqueue(json(JSONObject().put("responses", JSONArray().put(JSONObject().put("id", "0").put("status", 204)))))
+
+        val result = authedRepo.getShareDownloadLink(session, file, "at-live")
+        assertTrue(result.isFailure)
+        assertEquals(5, server.requestCount)
+        server.takeRequest() // direct share download
+        server.takeRequest() // list root
+        server.takeRequest() // copy to temp dir
+        server.takeRequest() // get personal download url
+        val deleteReq = server.takeRequest()
+        val deleteBody = JSONObject(deleteReq.body.readUtf8())
+        assertEquals("file", deleteBody.getString("resource"))
+        val req0 = deleteBody.getJSONArray("requests").getJSONObject(0)
+        assertEquals("/file/delete", req0.getString("url"))
+        assertEquals("saved-fid-2", req0.getJSONObject("body").getString("file_id"))
+    }
 }

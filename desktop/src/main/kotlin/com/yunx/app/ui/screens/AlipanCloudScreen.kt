@@ -176,7 +176,7 @@ fun AlipanCloudScreen(
                     )
                     Spacer(modifier = Modifier.height(16.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        OutlinedButton(onClick = onBack) { Text("返回") }
+                        OutlinedButton(onClick = { if (!viewModel.navigateUp()) onBack() }) { Text("返回") }
                         TextButton(onClick = { viewModel.loadInitial() }) { Text("重试") }
                     }
                 }
@@ -220,7 +220,7 @@ fun AlipanCloudScreen(
                                         Text(if (selectedFids.size == viewModel.files.size && viewModel.files.isNotEmpty()) "取消全选" else "全选")
                                     }
                                 } else {
-                                    IconButton(onClick = onBack) {
+                                    IconButton(onClick = { if (!viewModel.navigateUp()) onBack() }) {
                                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                                     }
                                     Column(modifier = Modifier.weight(1f)) {

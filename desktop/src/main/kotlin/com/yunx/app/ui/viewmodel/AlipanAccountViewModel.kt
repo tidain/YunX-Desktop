@@ -54,8 +54,11 @@ class AlipanAccountViewModel(
         viewModelScope.launch {
             verifying = true
             errorMsg = null
-            repository.loginWithInput(rawInput)
-                .onSuccess { onSuccess() }
+            repository.loginWithInput(rawInput, newAccount = isAddingAccount)
+                .onSuccess {
+                    isAddingAccount = false
+                    onSuccess()
+                }
                 .onFailure { errorMsg = it.message ?: "阿里云盘登录失败" }
             verifying = false
         }
@@ -65,7 +68,7 @@ class AlipanAccountViewModel(
     suspend fun saveCredential(rawInput: String): Boolean {
         verifying = true
         errorMsg = null
-        val result = repository.loginWithInput(rawInput)
+        val result = repository.loginWithInput(rawInput, newAccount = isAddingAccount)
         verifying = false
         return result.fold(
             onSuccess = {

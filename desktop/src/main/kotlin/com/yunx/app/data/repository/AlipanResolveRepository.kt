@@ -200,13 +200,28 @@ class AlipanResolveRepository(
             )
             val savedFid = savedIds.firstOrNull()
                 ?: throw AlipanApiException("临时转存未返回文件 ID，无法获取下载直链", code = "EmptyFileId")
-            val personalLink = api.getPersonalDownloadLink(
-                accessToken = account.accessToken,
-                driveId = driveId,
-                file = file.copy(fid = savedFid),
-                userId = account.userId,
-                refreshToken = account.refreshToken
-            )
+            val personalLink = try {
+                api.getPersonalDownloadLink(
+                    accessToken = account.accessToken,
+                    driveId = driveId,
+                    file = file.copy(fid = savedFid),
+                    userId = account.userId,
+                    refreshToken = account.refreshToken
+                )
+            } catch (e: Exception) {
+                if (e is kotlinx.coroutines.CancellationException) throw e
+                // 取个人盘直链失败时立即清理刚转存的临时文件，避免残留到 .yunx_temp
+                runCatching {
+                    api.deleteFiles(
+                        accessToken = account.accessToken,
+                        driveId = driveId,
+                        fileIds = listOf(savedFid),
+                        userId = account.userId,
+                        refreshToken = account.refreshToken
+                    )
+                }
+                throw e
+            }
             personalLink.copy(cleanupDirFid = savedFid)
         }.getOrThrow()
     }

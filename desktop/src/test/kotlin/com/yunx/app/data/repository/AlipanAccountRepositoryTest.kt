@@ -118,10 +118,48 @@ class AlipanAccountRepositoryTest {
                     .put("resource_drive_id", "res-2")
             )
         )
-        val acc2 = repo.loginWithInput("rt-2-old").getOrThrow()
-        assertEquals("alipan_u2", acc2.id)
+        val acc2 = repo.loginWithInput("rt-2-old", newAccount = true).getOrThrow()
+        assertTrue(acc2.id.startsWith("alipan-"))
+        assertTrue(!acc2.isPrimary)
+        assertEquals("alipan", repo.getAccount()?.id)
+        assertEquals("账号一", repo.getAccount()?.nickname)
         assertEquals(2, repo.getAccounts().size)
-        assertEquals(listOf("at-2", "at-1"), repo.allCredentials())
+        assertEquals(listOf("at-1", "at-2"), repo.allCredentials())
+    }
+
+    @Test
+    fun reloginSameUserUpdatesExistingRowAndPreservesRemark() = runBlocking {
+        dao.upsert(
+            AlipanAccountEntity(
+                id = "alipan",
+                accessToken = "old-at",
+                refreshToken = "old-rt",
+                defaultDriveId = "drv-1",
+                resourceDriveId = "res-1",
+                userId = "u1",
+                nickname = "账号一",
+                isPrimary = true,
+                remark = "主号备注"
+            )
+        )
+        server.enqueue(
+            json(
+                JSONObject()
+                    .put("access_token", "new-at")
+                    .put("refresh_token", "new-rt")
+                    .put("user_id", "u1")
+                    .put("nick_name", "账号一改名")
+                    .put("default_drive_id", "drv-1")
+                    .put("resource_drive_id", "res-1")
+            )
+        )
+
+        val updated = repo.loginWithInput("rt-old", newAccount = false).getOrThrow()
+        assertEquals("alipan", updated.id)
+        assertEquals("主号备注", updated.remark)
+        assertTrue(updated.isPrimary)
+        assertEquals("new-at", updated.accessToken)
+        assertEquals(1, repo.getAccounts().size)
     }
 
     @Test
@@ -265,6 +303,49 @@ class AlipanAccountRepositoryTest {
         val acc2 = repo.ensureValidAccount().getOrThrow()
         assertEquals("drv-res-backfilled", acc2.resourceDriveId)
         assertEquals(2, server.requestCount)
+    }
+
+    @Test
+    fun ensureValidAccountRetriesBackfillAfterTransientFailure() = runBlocking {
+        dao.upsert(
+            AlipanAccountEntity(
+                id = "alipan",
+                accessToken = "valid-at",
+                refreshToken = "valid-rt",
+                defaultDriveId = "drv-bak-legacy",
+                resourceDriveId = "",
+                userId = "u-legacy",
+                nickname = "老账号",
+                updatedAt = System.currentTimeMillis()
+            )
+        )
+        // 首次补全遇到服务端瞬时错误（user 域与回退 api 域均失败），不能把失败永久记为已尝试
+        server.enqueue(json(JSONObject().put("code", "InternalError").put("message", "busy"), code = 500))
+        server.enqueue(json(JSONObject().put("code", "InternalError").put("message", "busy"), code = 500))
+        val first = repo.ensureValidAccount().getOrThrow()
+        assertEquals("", first.resourceDriveId)
+        assertEquals(2, server.requestCount)
+
+        // 后续调用应能重试补全成功
+        server.enqueue(
+            json(
+                JSONObject()
+                    .put("user_id", "u-legacy")
+                    .put("nick_name", "老账号")
+                    .put("default_drive_id", "drv-bak-legacy")
+            )
+        )
+        server.enqueue(
+            json(
+                JSONObject()
+                    .put("backup_drive_id", "drv-bak-legacy")
+                    .put("resource_drive_id", "drv-res-retried")
+            )
+        )
+        val second = repo.ensureValidAccount().getOrThrow()
+        assertEquals("drv-res-retried", second.resourceDriveId)
+        assertEquals("drv-res-retried", dao.getAccount()?.resourceDriveId)
+        assertEquals(4, server.requestCount)
     }
 
     private class PrefixCipher(private val failDecrypt: Boolean) : CredentialCipher {

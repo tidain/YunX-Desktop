@@ -20,6 +20,8 @@ object DownloadPlatform {
     const val ILANZOU = "ilanzou"
     /** 蓝奏云 */
     const val LANZOU = "lanzou"
+    /** 阿里云盘 */
+    const val ALIPAN = "alipan"
     /** 磁力链接（BT）：只能交给 Gopeed 引擎，内置分片下载器不支持 */
     const val MAGNET = "magnet"
     /** ed2k 链接：同样只有 Gopeed 引擎里有实现，内置分片下载器不支持 */

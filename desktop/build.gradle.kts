@@ -189,6 +189,10 @@ tasks.register<JavaExec>("testInProcess") {
         "com.yunx.app.data.network.GitHubDeviceAuthTest",
         "com.yunx.app.data.network.GitHubPrivateAccessTest",
         "com.yunx.app.data.network.LanzouJsVarTest",
+        "com.yunx.app.data.network.AlipanApiTest",
+        "com.yunx.app.data.network.AlipanDeviceSignerTest",
+        "com.yunx.app.data.repository.AlipanAccountRepositoryTest",
+        "com.yunx.app.data.repository.AlipanResolveRepositoryTest",
         "com.yunx.app.util.FilePreferencesTest"
     )
 }

@@ -657,6 +657,7 @@ internal fun ShareResultDialog(
         // 注意：ilanzou 域名里含 "lanzou"，必须先判优享版再判蓝奏云
         info.shareUrl.contains("ilanzou") -> "蓝奏云优享版"
         info.shareUrl.contains("lanzou") -> "蓝奏云"
+        info.shareUrl.contains("alipan") || info.shareUrl.contains("aliyundrive") -> "阿里云盘"
         else -> "夸克网盘"
     }
     val shareText = buildString {

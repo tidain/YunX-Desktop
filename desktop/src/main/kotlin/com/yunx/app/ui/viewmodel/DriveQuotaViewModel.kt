@@ -8,8 +8,10 @@ import kotlin.reflect.KClass
 import com.yunx.app.data.network.BaiduApi
 import com.yunx.app.data.network.C139Api
 import com.yunx.app.data.network.Pan115Api
+import com.yunx.app.data.db.AlipanAccountEntity
 import com.yunx.app.data.db.GuangYaAccountEntity
 import com.yunx.app.data.db.ILanzouAccountEntity
+import com.yunx.app.data.network.AlipanApi
 import com.yunx.app.data.network.GuangYaApi
 import com.yunx.app.data.network.GuangYaDevice
 import com.yunx.app.data.network.ILanzouApi
@@ -48,7 +50,9 @@ class DriveQuotaViewModel(
     private val guangyaApi: GuangYaApi,
     private val guangyaAccount: suspend () -> GuangYaAccountEntity?,
     private val ilanzouApi: ILanzouApi,
-    private val ilanzouAccount: suspend () -> ILanzouAccountEntity?
+    private val ilanzouAccount: suspend () -> ILanzouAccountEntity?,
+    private val alipanApi: AlipanApi,
+    private val alipanAccount: suspend () -> AlipanAccountEntity?
 ) : ViewModel() {
 
     private val _quarkQuota = MutableStateFlow<QuotaInfo?>(null)
@@ -77,6 +81,9 @@ class DriveQuotaViewModel(
 
     private val _ilanzouQuota = MutableStateFlow<QuotaInfo?>(null)
     val ilanzouQuota: StateFlow<QuotaInfo?> = _ilanzouQuota.asStateFlow()
+
+    private val _alipanQuota = MutableStateFlow<QuotaInfo?>(null)
+    val alipanQuota: StateFlow<QuotaInfo?> = _alipanQuota.asStateFlow()
 
     /** 是否加载中 */
     val loading = MutableStateFlow(false)
@@ -156,6 +163,15 @@ class DriveQuotaViewModel(
                         }.getOrNull()
                     }
                 }
+                // 阿里云盘
+                launch {
+                    val ali = alipanAccount()
+                    if (ali != null && ali.accessToken.isNotBlank()) {
+                        _alipanQuota.value = runCatching {
+                            alipanApi.getQuota(ali.accessToken, ali.userId, ali.refreshToken)
+                        }.getOrNull()
+                    }
+                }
                 // 蓝奏云：官方无配额接口，不提供用量展示
             }
             loading.value = false
@@ -182,7 +198,9 @@ class DriveQuotaViewModel(
         private val guangyaApi: GuangYaApi,
         private val guangyaAccount: suspend () -> GuangYaAccountEntity?,
         private val ilanzouApi: ILanzouApi,
-        private val ilanzouAccount: suspend () -> ILanzouAccountEntity?
+        private val ilanzouAccount: suspend () -> ILanzouAccountEntity?,
+        private val alipanApi: AlipanApi,
+        private val alipanAccount: suspend () -> AlipanAccountEntity?
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: KClass<T>, extras: CreationExtras): T =
@@ -195,7 +213,8 @@ class DriveQuotaViewModel(
                 pan123Api, pan123Token,
                 pan115Api, pan115Cookie,
                 guangyaApi, guangyaAccount,
-                ilanzouApi, ilanzouAccount
+                ilanzouApi, ilanzouAccount,
+                alipanApi, alipanAccount
             ) as T
     }
 }

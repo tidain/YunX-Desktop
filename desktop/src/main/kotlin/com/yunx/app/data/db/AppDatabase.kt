@@ -36,6 +36,7 @@ class AppDatabase private constructor(private val conn: Connection) {
     private val rawGuangYa = JdbcGuangYaAccountDao(conn)
     private val rawILanzou = JdbcILanzouAccountDao(conn)
     private val rawLanzou = JdbcLanzouAccountDao(conn)
+    private val rawAlipan = JdbcAlipanAccountDao(conn)
     private val rawVideo = JdbcVideoAccountDao(conn)
     private val rawDownloadTask = JdbcDownloadTaskDao(conn)
     private val rawBookmark = JdbcBookmarkDao(conn)
@@ -51,6 +52,7 @@ class AppDatabase private constructor(private val conn: Connection) {
     fun guangyaAccountDao(): GuangYaAccountDao = SecureAccountDaos.guangya(rawGuangYa, credentialCipher)
     fun ilanzouAccountDao(): ILanzouAccountDao = SecureAccountDaos.ilanzou(rawILanzou, credentialCipher)
     fun lanzouAccountDao(): LanzouAccountDao = SecureAccountDaos.lanzou(rawLanzou, credentialCipher)
+    fun alipanAccountDao(): AlipanAccountDao = SecureAccountDaos.alipan(rawAlipan, credentialCipher)
     fun videoAccountDao(): VideoAccountDao = SecureAccountDaos.videoAccount(rawVideo, credentialCipher)
     fun downloadTaskDao(): DownloadTaskDao = rawDownloadTask
     fun bookmarkDao(): BookmarkDao = rawBookmark
@@ -258,7 +260,7 @@ class AppDatabase private constructor(private val conn: Connection) {
 
         private val ACCOUNT_TABLES = listOf(
             "quark_account", "uc_account", "xunlei_account", "baidu_account", "c139_account",
-            "pan123_account", "pan115_account", "guangya_account", "ilanzou_account", "lanzou_account"
+            "pan123_account", "pan115_account", "guangya_account", "ilanzou_account", "lanzou_account", "alipan_account"
         )
 
         /** Room v13 最终 schema 的 DDL（全新库直接建最终形态）。 */
@@ -273,6 +275,7 @@ class AppDatabase private constructor(private val conn: Connection) {
             "CREATE TABLE IF NOT EXISTS guangya_account (id TEXT PRIMARY KEY NOT NULL, accessToken TEXT NOT NULL, refreshToken TEXT NOT NULL, deviceId TEXT NOT NULL, deviceSign TEXT NOT NULL, account TEXT NOT NULL, nickname TEXT NOT NULL, updatedAt INTEGER NOT NULL, isPrimary INTEGER NOT NULL DEFAULT 1, remark TEXT NOT NULL DEFAULT '')",
             "CREATE TABLE IF NOT EXISTS ilanzou_account (id TEXT PRIMARY KEY NOT NULL, appToken TEXT NOT NULL, uuid TEXT NOT NULL, account TEXT NOT NULL, password TEXT NOT NULL, userId TEXT NOT NULL, nickname TEXT NOT NULL, updatedAt INTEGER NOT NULL, isPrimary INTEGER NOT NULL DEFAULT 1, remark TEXT NOT NULL DEFAULT '')",
             "CREATE TABLE IF NOT EXISTS lanzou_account (id TEXT PRIMARY KEY NOT NULL, cookie TEXT NOT NULL, nickname TEXT NOT NULL, updatedAt INTEGER NOT NULL, isPrimary INTEGER NOT NULL DEFAULT 1, remark TEXT NOT NULL DEFAULT '')",
+            "CREATE TABLE IF NOT EXISTS alipan_account (id TEXT PRIMARY KEY NOT NULL, accessToken TEXT NOT NULL, refreshToken TEXT NOT NULL, defaultDriveId TEXT NOT NULL, resourceDriveId TEXT NOT NULL, userId TEXT NOT NULL, nickname TEXT NOT NULL, updatedAt INTEGER NOT NULL, isPrimary INTEGER NOT NULL DEFAULT 1, remark TEXT NOT NULL DEFAULT '')",
             "CREATE TABLE IF NOT EXISTS video_account (id TEXT PRIMARY KEY NOT NULL, platform TEXT NOT NULL, cookie TEXT NOT NULL, nickname TEXT NOT NULL, updatedAt INTEGER NOT NULL, isPrimary INTEGER NOT NULL DEFAULT 1, remark TEXT NOT NULL DEFAULT '')",
             "CREATE TABLE IF NOT EXISTS download_task (id INTEGER PRIMARY KEY AUTOINCREMENT, url TEXT NOT NULL, fileName TEXT NOT NULL, totalSize INTEGER NOT NULL, downloadedSize INTEGER NOT NULL, status INTEGER NOT NULL, errorMsg TEXT NOT NULL, savePath TEXT NOT NULL, requestHeadersJson TEXT NOT NULL DEFAULT '{}', chunkCount INTEGER NOT NULL DEFAULT 0, plannedTotalSize INTEGER NOT NULL DEFAULT 0, cleanupId TEXT NOT NULL DEFAULT '', platform TEXT NOT NULL DEFAULT '', shareUrl TEXT NOT NULL DEFAULT '', avgSpeed INTEGER NOT NULL DEFAULT 0, engineTaskId TEXT NOT NULL DEFAULT '', altSourcesJson TEXT NOT NULL DEFAULT '', saveDir TEXT NOT NULL DEFAULT '', directPart TEXT NOT NULL DEFAULT '', directMode INTEGER NOT NULL DEFAULT 0, mergeAudioUrl TEXT NOT NULL DEFAULT '', mergeAudioHeadersJson TEXT NOT NULL DEFAULT '', motionUrl TEXT NOT NULL DEFAULT '', threads INTEGER NOT NULL DEFAULT 0, createTime INTEGER NOT NULL)",
             "CREATE TABLE IF NOT EXISTS bookmark (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, link TEXT NOT NULL, title TEXT NOT NULL, platform TEXT NOT NULL, pwd TEXT NOT NULL, category TEXT NOT NULL, createTime INTEGER NOT NULL)",
@@ -745,6 +748,45 @@ private class JdbcLanzouAccountDao(conn: Connection) : LanzouAccountDao {
     override suspend fun upsert(account: LanzouAccountEntity) = dbIo { d.upsert(account) }
     override suspend fun getAccount(): LanzouAccountEntity? = dbIo { d.primary() }
     override suspend fun getAccounts(): List<LanzouAccountEntity> = dbIo { d.loadAll() }
+    override suspend fun setPrimary(id: String) = dbIo { d.setPrimary(id) }
+    override suspend fun updateRemark(id: String, remark: String) = dbIo { d.updateRemark(id, remark) }
+    override suspend fun deleteById(id: String) = dbIo { d.deleteById(id) }
+    override suspend fun clear() = dbIo { d.clear() }
+}
+
+private class JdbcAlipanAccountDao(conn: Connection) : AlipanAccountDao {
+    private val d = JdbcAccountTable(
+        conn, "alipan_account",
+        listOf("id", "accessToken", "refreshToken", "defaultDriveId", "resourceDriveId", "userId", "nickname", "updatedAt", "isPrimary", "remark"),
+        read = { rs ->
+            AlipanAccountEntity(
+                id = rs.getString("id"),
+                accessToken = rs.getString("accessToken"),
+                refreshToken = rs.getString("refreshToken"),
+                defaultDriveId = rs.getString("defaultDriveId"),
+                resourceDriveId = rs.getString("resourceDriveId"),
+                userId = rs.getString("userId"),
+                nickname = rs.getString("nickname"),
+                updatedAt = rs.getLong("updatedAt"),
+                isPrimary = runCatching { rs.getInt("isPrimary") != 0 }.getOrDefault(true),
+                remark = runCatching { rs.getString("remark") }.getOrDefault("")
+            )
+        },
+        bind = { ps, a ->
+            ps.setString(1, a.id); ps.setString(2, a.accessToken); ps.setString(3, a.refreshToken)
+            ps.setString(4, a.defaultDriveId); ps.setString(5, a.resourceDriveId); ps.setString(6, a.userId)
+            ps.setString(7, a.nickname); ps.setLong(8, a.updatedAt)
+            ps.setInt(9, if (a.isPrimary) 1 else 0); ps.setString(10, a.remark)
+        },
+        primaryOf = { it.isPrimary }
+    )
+
+    override fun observeAccount(): Flow<AlipanAccountEntity?> =
+        d.rows.map { list -> list.firstOrNull { it.isPrimary } ?: list.firstOrNull() }
+    override fun observeAccounts(): Flow<List<AlipanAccountEntity>> = d.rows
+    override suspend fun upsert(account: AlipanAccountEntity) = dbIo { d.upsert(account) }
+    override suspend fun getAccount(): AlipanAccountEntity? = dbIo { d.primary() }
+    override suspend fun getAccounts(): List<AlipanAccountEntity> = dbIo { d.loadAll() }
     override suspend fun setPrimary(id: String) = dbIo { d.setPrimary(id) }
     override suspend fun updateRemark(id: String, remark: String) = dbIo { d.updateRemark(id, remark) }
     override suspend fun deleteById(id: String) = dbIo { d.deleteById(id) }

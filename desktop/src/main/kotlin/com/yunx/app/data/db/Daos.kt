@@ -126,6 +126,18 @@ interface LanzouAccountDao {
     suspend fun clear()
 }
 
+interface AlipanAccountDao {
+    fun observeAccount(): Flow<AlipanAccountEntity?>
+    fun observeAccounts(): Flow<List<AlipanAccountEntity>>
+    suspend fun upsert(account: AlipanAccountEntity)
+    suspend fun getAccount(): AlipanAccountEntity?
+    suspend fun getAccounts(): List<AlipanAccountEntity>
+    suspend fun setPrimary(id: String)
+    suspend fun updateRemark(id: String, remark: String)
+    suspend fun deleteById(id: String)
+    suspend fun clear()
+}
+
 /**
  * 视频解析账号。所有平台共用一张表，因此**按 platform 过滤**的查询都要带上平台条件
  * （[setPrimary] / [clearPlatform] 尤其注意：不带平台条件会把别的平台的账号一起动掉）。

@@ -84,6 +84,7 @@ import com.yunx.app.ui.resolve.DownloadLinkDialog
 import com.yunx.app.ui.resolve.LinkHistoryDialog
 import com.yunx.app.ui.resolve.ShareDetailScreen
 import com.yunx.app.ui.theme.compactMarkdownTypography
+import com.yunx.app.ui.viewmodel.AlipanCloudViewModel
 import com.yunx.app.ui.viewmodel.BaiduCloudViewModel
 import com.yunx.app.ui.viewmodel.C139CloudViewModel
 import com.yunx.app.ui.viewmodel.GuangYaCloudViewModel
@@ -120,6 +121,8 @@ fun ResolveScreen(
     pan115CloudViewModel: Pan115CloudViewModel,
     /** 光鸭云盘浏览 ViewModel（光鸭分享转存目录选择用） */
     guangYaCloudViewModel: GuangYaCloudViewModel,
+    /** 阿里云盘浏览 ViewModel（阿里云盘分享转存目录选择用） */
+    alipanCloudViewModel: AlipanCloudViewModel,
     /** 实验性功能：主页快捷方式开关（默认关闭；关闭时不显示快捷区域，主页保持现状） */
     homeShortcutsEnabled: Boolean = false,
     /** 主页快捷方式数据源（复用收藏仓库的收藏列表，不新造存储） */
@@ -245,6 +248,7 @@ fun ResolveScreen(
             pan123CloudViewModel = pan123CloudViewModel,
             pan115CloudViewModel = pan115CloudViewModel,
             guangYaCloudViewModel = guangYaCloudViewModel,
+            alipanCloudViewModel = alipanCloudViewModel,
             scrollBehavior = scrollBehavior,
                     // 顶部左上角返回：退出文件页回到输入页（输入框内容保留）
                     onExit = { viewModel.backToInput() },
@@ -645,6 +649,7 @@ private fun shortcutPlatformLabel(platform: String): String = when (platform) {
     "C139" -> "139"
     "PAN123" -> "123"
     "PAN115" -> "115"
+    "ALIPAN" -> "阿里"
     "GITHUB" -> "GitHub"
     else -> "链接"
 }
@@ -766,6 +771,7 @@ private fun platformLabel(platform: SharePlatform): String = when (platform) {
     SharePlatform.GUANGYA -> "光鸭云盘"
     SharePlatform.ILANZOU -> "蓝奏云优享版"
     SharePlatform.LANZOU -> "蓝奏云"
+    SharePlatform.ALIPAN -> "阿里云盘"
     SharePlatform.GITHUB -> "GitHub"
 }
 

@@ -80,6 +80,7 @@ import com.yunx.app.ui.components.rememberDownloadDirPicker
 import com.yunx.app.ui.items.MultiSelectAction
 import com.yunx.app.ui.items.MultiSelectBar
 import com.yunx.app.ui.screens.AddToBookmarkDialog
+import com.yunx.app.ui.screens.AlipanSaveSheet
 import com.yunx.app.ui.screens.BaiduSaveSheet
 import com.yunx.app.ui.screens.C139SaveSheet
 import com.yunx.app.ui.screens.GuangYaSaveSheet
@@ -88,6 +89,7 @@ import com.yunx.app.ui.screens.Pan123SaveSheet
 import com.yunx.app.ui.screens.SaveToCloudSheet
 import com.yunx.app.ui.screens.UCSaveSheet
 import com.yunx.app.ui.screens.XunleiSaveSheet
+import com.yunx.app.ui.viewmodel.AlipanCloudViewModel
 import com.yunx.app.ui.viewmodel.BaiduCloudViewModel
 import com.yunx.app.ui.viewmodel.C139CloudViewModel
 import com.yunx.app.ui.viewmodel.GuangYaCloudViewModel
@@ -126,6 +128,8 @@ fun ShareDetailScreen(
     pan115CloudViewModel: Pan115CloudViewModel,
     /** 光鸭云盘浏览 ViewModel（光鸭分享转存目录选择用） */
     guangYaCloudViewModel: GuangYaCloudViewModel,
+    /** 阿里云盘浏览 ViewModel（阿里云盘分享转存目录选择用） */
+    alipanCloudViewModel: AlipanCloudViewModel,
     scrollBehavior: TopAppBarScrollBehavior,
     /** 顶部左上角返回：退出文件页回到输入页（输入框内容保留） */
     onExit: () -> Unit,
@@ -503,6 +507,12 @@ fun ShareDetailScreen(
                 cloudViewModel = guangYaCloudViewModel,
                 onDismiss = { viewModel.dismissSave() }
             )
+            viewModel.isSaveAlipan -> AlipanSaveSheet(
+                session = session,
+                files = listOfNotNull(viewModel.saveTarget),
+                cloudViewModel = alipanCloudViewModel,
+                onDismiss = { viewModel.dismissSave() }
+            )
             else -> SaveToCloudSheet(
                 resolveViewModel = viewModel,
                 cloudViewModel = quarkCloudViewModel,
@@ -540,6 +550,8 @@ private fun GuestBrowseNotice(platform: SharePlatform) {
                         "未登录浏览：可直接下载约 50MB 以内的小文件；更大的文件和转存需先到「网盘」页登录"
                     SharePlatform.UC ->
                         "未登录浏览：可直接下载（不限大小）；转存需先到「网盘」页登录"
+                    SharePlatform.ALIPAN ->
+                        "未登录浏览：可查看文件列表，下载/转存需先到「网盘」页登录阿里云盘"
                     else ->
                         "未登录浏览：可查看文件列表，下载/转存需先到「网盘」页登录"
                 },

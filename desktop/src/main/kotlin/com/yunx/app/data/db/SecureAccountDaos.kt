@@ -186,6 +186,25 @@ internal object SecureAccountDaos {
         override suspend fun clear() = raw.clear()
     }
 
+    fun alipan(raw: AlipanAccountDao, cipher: CredentialCipher): AlipanAccountDao = object : AlipanAccountDao {
+        override fun observeAccount(): Flow<AlipanAccountEntity?> = raw.observeAccount().map { value ->
+            value?.let { decryptAlipan(raw, cipher, it) }
+        }
+        override suspend fun upsert(account: AlipanAccountEntity) = withContext(Dispatchers.IO) {
+            raw.upsert(encryptAlipan(cipher, account))
+        }
+        override fun observeAccounts(): Flow<List<AlipanAccountEntity>> = raw.observeAccounts().map { list ->
+            list.mapNotNull { decryptAlipan(raw, cipher, it) }
+        }
+        override suspend fun getAccount(): AlipanAccountEntity? = raw.getAccount()?.let { decryptAlipan(raw, cipher, it) }
+        override suspend fun getAccounts(): List<AlipanAccountEntity> =
+            raw.getAccounts().mapNotNull { decryptAlipan(raw, cipher, it) }
+        override suspend fun setPrimary(id: String) = raw.setPrimary(id)
+        override suspend fun updateRemark(id: String, remark: String) = raw.updateRemark(id, remark)
+        override suspend fun deleteById(id: String) = raw.deleteById(id)
+        override suspend fun clear() = raw.clear()
+    }
+
     fun xunlei(raw: XunleiAccountDao, cipher: CredentialCipher): XunleiAccountDao = object : XunleiAccountDao {
         override fun observeAccount(): Flow<XunleiAccountEntity?> = raw.observeAccount().map { value ->
             value?.let { decryptXunlei(raw, cipher, it) }
@@ -305,6 +324,20 @@ internal object SecureAccountDaos {
             }
         }
 
+    private suspend fun decryptAlipan(raw: AlipanAccountDao, cipher: CredentialCipher, stored: AlipanAccountEntity): AlipanAccountEntity? =
+        withContext(Dispatchers.IO) {
+            decryptOrNull {
+                val plain = stored.copy(
+                    accessToken = cipher.decrypt(stored.accessToken, "alipan.accessToken"),
+                    refreshToken = cipher.decrypt(stored.refreshToken, "alipan.refreshToken")
+                )
+                if (!cipher.isEncrypted(stored.accessToken) || !cipher.isEncrypted(stored.refreshToken)) {
+                    raw.upsert(encryptAlipan(cipher, plain))
+                }
+                plain
+            }
+        }
+
     private suspend fun decryptXunlei(raw: XunleiAccountDao, cipher: CredentialCipher, stored: XunleiAccountEntity): XunleiAccountEntity? =
         withContext(Dispatchers.IO) {
             decryptOrNull {
@@ -383,6 +416,10 @@ internal object SecureAccountDaos {
     )
     private fun encryptLanzou(cipher: CredentialCipher, value: LanzouAccountEntity) =
         value.copy(cookie = cipher.encrypt(value.cookie, "lanzou.cookie"))
+    private fun encryptAlipan(cipher: CredentialCipher, value: AlipanAccountEntity) = value.copy(
+        accessToken = cipher.encrypt(value.accessToken, "alipan.accessToken"),
+        refreshToken = cipher.encrypt(value.refreshToken, "alipan.refreshToken")
+    )
     private fun encryptXunlei(cipher: CredentialCipher, value: XunleiAccountEntity) = value.copy(
         accessToken = cipher.encrypt(value.accessToken, "xunlei.accessToken"),
         refreshToken = cipher.encrypt(value.refreshToken, "xunlei.refreshToken"),

@@ -82,6 +82,7 @@ class MultiAccountViewModel(
         DownloadPlatform.C139 -> listOf("yun.139.com", "139.com")
         DownloadPlatform.PAN123 -> listOf("www.123pan.com", "123pan.com")
         DownloadPlatform.PAN115 -> listOf("115.com", "115cdn.com")
+        DownloadPlatform.ALIPAN -> listOf("www.alipan.com", "alipan.com", "www.aliyundrive.com", "aliyundrive.com")
         else -> emptyList()
     }
 

@@ -55,4 +55,40 @@ class ShareLinkParserTest {
         assertTrue(LanzouConstants.isLanzouHost("wwx.lanzoui.com"))
         assertFalse(LanzouConstants.isLanzouHost("www.ilanzou.com"))
     }
+
+    @Test
+    fun parsesAlipanAndAliyundriveLinksAndPasswords() {
+        val newDomain = ShareLinkParser.parse("https://www.alipan.com/s/Abc123Def45")!!
+        assertEquals(SharePlatform.ALIPAN, newDomain.platform)
+        assertEquals("Abc123Def45", newDomain.shareId)
+        assertNull(newDomain.pwd)
+
+        val legacyDomain = ShareLinkParser.parse("https://www.aliyundrive.com/s/XyZ_987-01?pwd=a1B2")!!
+        assertEquals(SharePlatform.ALIPAN, legacyDomain.platform)
+        assertEquals("XyZ_987-01", legacyDomain.shareId)
+        assertEquals("a1B2", legacyDomain.pwd)
+
+        val bareWithQuery = ShareLinkParser.parse("https://alipan.com/s/Bare001?share_pwd=9xYz")!!
+        assertEquals(SharePlatform.ALIPAN, bareWithQuery.platform)
+        assertEquals("Bare001", bareWithQuery.shareId)
+        assertEquals("9xYz", bareWithQuery.pwd)
+
+        val textWithSpacePwd = ShareLinkParser.parse("「资源」 https://www.alipan.com/s/TxtShare99 提取码 ab12 点击保存")!!
+        assertEquals(SharePlatform.ALIPAN, textWithSpacePwd.platform)
+        assertEquals("TxtShare99", textWithSpacePwd.shareId)
+        assertEquals("ab12", textWithSpacePwd.pwd)
+
+        val folderLink = "https://www.alipan.com/s/FoldShare1/folder/64a957744876479ab17941b29d1289c6ebdd71ef。 提取码：5678"
+        val parsedFolder = ShareLinkParser.parse(folderLink)!!
+        assertEquals(SharePlatform.ALIPAN, parsedFolder.platform)
+        assertEquals("FoldShare1", parsedFolder.shareId)
+        assertEquals("5678", parsedFolder.pwd)
+        assertEquals("64a957744876479ab17941b29d1289c6ebdd71ef", AlipanConstants.extractFolderId(folderLink))
+        assertNull(AlipanConstants.extractFolderId("https://www.alipan.com/s/Abc123Def45"))
+
+        // 非法或仿冒域名不得误识别为阿里云盘
+        assertNull(ShareLinkParser.parse("https://evilalipan.com/s/Abc123"))
+        assertNull(ShareLinkParser.parse("https://www.alipan.com/drive/files"))
+        assertNull(ShareLinkParser.parse("https://www.alipan.com/s/"))
+    }
 }

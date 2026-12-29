@@ -59,6 +59,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.yunx.app.data.db.AlipanAccountEntity
 import com.yunx.app.data.db.BaiduAccountEntity
 import com.yunx.app.data.db.C139AccountEntity
 import com.yunx.app.data.db.GuangYaAccountEntity
@@ -75,6 +76,7 @@ import com.yunx.app.data.network.model.QuotaInfo
 import com.yunx.app.data.network.video.VideoPlatform
 import com.yunx.app.ui.components.FadeAlertDialog
 import com.yunx.app.ui.items.drivePlatformLogoAsset
+import com.yunx.app.ui.viewmodel.AlipanCloudViewModel
 import com.yunx.app.ui.viewmodel.BaiduCloudViewModel
 import com.yunx.app.ui.viewmodel.C139CloudViewModel
 import com.yunx.app.ui.viewmodel.DriveQuotaViewModel
@@ -120,6 +122,7 @@ fun DriveScreen(
     guangyaAccount: GuangYaAccountEntity?,
     ilanzouAccount: ILanzouAccountEntity?,
     lanzouAccount: LanzouAccountEntity?,
+    alipanAccount: AlipanAccountEntity?,
     /** 夸克云盘浏览 ViewModel（网盘 Tab 内切换展示，非全屏） */
     quarkCloudViewModel: QuarkCloudViewModel,
     /** UC 网盘云盘浏览 ViewModel */
@@ -140,6 +143,8 @@ fun DriveScreen(
     ilanzouCloudViewModel: ILanzouCloudViewModel,
     /** 蓝奏云云盘浏览 ViewModel */
     lanzouCloudViewModel: LanzouCloudViewModel,
+    /** 阿里云盘云盘浏览 ViewModel */
+    alipanCloudViewModel: AlipanCloudViewModel,
     /** 网盘空间详情 ViewModel（顶部空间总览） */
     driveQuotaViewModel: DriveQuotaViewModel,
     onQuarkLogin: () -> Unit,
@@ -164,6 +169,8 @@ fun DriveScreen(
     onILanzouLogout: () -> Unit,
     onLanzouLogin: () -> Unit,
     onLanzouLogout: () -> Unit,
+    onAlipanLogin: () -> Unit,
+    onAlipanLogout: () -> Unit,
     /** 是否已配置 GitHub Token（控制 GitHub 卡片副标题与登录态样式） */
     githubHasToken: Boolean = false,
     /** 点击 GitHub 卡片：已配置 Token 时进入「我的主页」；未配置时打开 Token 管理弹窗 */
@@ -198,6 +205,7 @@ fun DriveScreen(
     var showGuangYaSheet by remember { mutableStateOf(false) }
     var showILanzouSheet by remember { mutableStateOf(false) }
     var showLanzouSheet by remember { mutableStateOf(false) }
+    var showAlipanSheet by remember { mutableStateOf(false) }
     // GitHub 卡片「更多」菜单（浏览主页 / 配置 Token / 清除 Token）
     var showGitHubSheet by remember { mutableStateOf(false) }
     // 夸克云盘浏览：网盘 Tab 内切换（非全屏），切 Tab 再回来仍保留
@@ -220,6 +228,8 @@ fun DriveScreen(
     var showILanzouCloud by rememberSaveable { mutableStateOf(false) }
     // 蓝奏云云盘浏览：网盘 Tab 内切换（非全屏）
     var showLanzouCloud by rememberSaveable { mutableStateOf(false) }
+    // 阿里云盘浏览：网盘 Tab 内切换（非全屏）
+    var showAlipanCloud by rememberSaveable { mutableStateOf(false) }
 
     // 夸克：登录态由数据库驱动；已登录则副标题显示昵称
     val quark = DriveAccount(
@@ -292,6 +302,13 @@ fun DriveScreen(
         avatarText = "蓝",
         isLoggedIn = lanzouAccount != null
     )
+    val alipan = DriveAccount(
+        id = "alipan",
+        name = "阿里云盘",
+        description = alipanAccount?.nickname?.let { maskAccountText(it) } ?: "点击登录，支持浏览转存与下载",
+        avatarText = "阿",
+        isLoggedIn = alipanAccount != null
+    )
     // GitHub：把 GitHub 当网盘浏览下载；此处仅做 Token 管理（提升 API 限额），浏览入口在解析页
     val github = DriveAccount(
         id = "github",
@@ -321,6 +338,7 @@ fun DriveScreen(
             showGuangYaCloud -> 8
             showILanzouCloud -> 9
             showLanzouCloud -> 10
+            showAlipanCloud -> 11
             else -> 0
         },
         transitionSpec = {
@@ -389,6 +407,12 @@ fun DriveScreen(
             scrollBehavior = scrollBehavior,
             onExit = { showLanzouCloud = false },
             onDownloadStarted = onDownloadStarted
+        )
+        11 -> AlipanCloudScreen(
+            viewModel = alipanCloudViewModel,
+            onBack = { showAlipanCloud = false },
+            onDownloadStarted = onDownloadStarted,
+            scrollBehavior = scrollBehavior
         )
             else -> LazyVerticalGrid(
                 // 四宫格 = 两列；列表 = 单列。切换列数复用同一棵列表，卡片状态不丢。
@@ -563,6 +587,22 @@ fun DriveScreen(
                         },
                         onMoreClick = if (lanzou.isLoggedIn) {
                             { showLanzouSheet = true }
+                        } else {
+                            null
+                        }
+                    )
+                }
+                item(key = alipan.id) {
+                    DriveAccountCard(
+                        account = alipan,
+                        quota = driveQuotaViewModel.alipanQuota.collectAsState().value,
+                        onClick = if (alipan.isLoggedIn) {
+                            { showAlipanCloud = true }
+                        } else {
+                            onAlipanLogin
+                        },
+                        onMoreClick = if (alipan.isLoggedIn) {
+                            { showAlipanSheet = true }
                         } else {
                             null
                         }
@@ -769,6 +809,23 @@ fun DriveScreen(
                 onAddAccount(DownloadPlatform.LANZOU)
             },
             onDismiss = { showLanzouSheet = false }
+        )
+    }
+
+    // 已登录阿里云盘：点击更多弹出账号信息底部弹窗（多账号）
+    if (showAlipanSheet && alipanAccount != null) {
+        val accounts by multiAccount.accountsOf(DownloadPlatform.ALIPAN).collectAsState()
+        AlipanAccountSheet(
+            account = alipanAccount,
+            accounts = accounts,
+            onSetPrimary = { multiAccount.setPrimary(DownloadPlatform.ALIPAN, it) },
+            onRename = { id, remark -> multiAccount.rename(DownloadPlatform.ALIPAN, id, remark) },
+            onRemove = { multiAccount.remove(DownloadPlatform.ALIPAN, it) },
+            onAddAccount = {
+                showAlipanSheet = false
+                onAddAccount(DownloadPlatform.ALIPAN)
+            },
+            onDismiss = { showAlipanSheet = false }
         )
     }
 

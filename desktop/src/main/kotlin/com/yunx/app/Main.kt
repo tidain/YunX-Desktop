@@ -97,7 +97,11 @@ fun main(args: Array<String>) {
     // 注意：system 模式只在启动（及设置变更）时读一次系统代理，运行中系统代理变化不自动跟随。
     runCatching {
         val settings = com.yunx.app.data.prefs.SettingsRepository()
-        when (settings.proxyMode) {
+        val envProxy = System.getProperty("yunx.proxy")?.takeIf { it.isNotBlank() }
+            ?: System.getenv("YUNX_PROXY")?.takeIf { it.isNotBlank() }
+        if (envProxy != null && com.yunx.app.data.network.HttpClients.setProxyUrl(envProxy)) {
+            com.yunx.app.util.Log.i("YunX-Proxy", "已通过环境变量/启动参数启用代理: $envProxy")
+        } else when (settings.proxyMode) {
             com.yunx.app.data.prefs.SettingsRepository.PROXY_MODE_MANUAL -> {
                 if (settings.proxyHost.isNotBlank()) {
                     com.yunx.app.data.network.HttpClients.setProxy(settings.proxyHost, settings.proxyPort)

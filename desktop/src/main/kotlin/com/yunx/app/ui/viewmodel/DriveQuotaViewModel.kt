@@ -10,9 +10,11 @@ import com.yunx.app.data.network.C139Api
 import com.yunx.app.data.network.Pan115Api
 import com.yunx.app.data.db.GuangYaAccountEntity
 import com.yunx.app.data.db.ILanzouAccountEntity
+import com.yunx.app.data.db.PikPakAccountEntity
 import com.yunx.app.data.network.GuangYaApi
 import com.yunx.app.data.network.GuangYaDevice
 import com.yunx.app.data.network.ILanzouApi
+import com.yunx.app.data.network.PikPakApi
 import com.yunx.app.data.network.Pan123Api
 import com.yunx.app.data.network.QuarkApi
 import com.yunx.app.data.network.UCApi
@@ -47,6 +49,8 @@ class DriveQuotaViewModel(
     private val pan115Cookie: suspend () -> String?,
     private val guangyaApi: GuangYaApi,
     private val guangyaAccount: suspend () -> GuangYaAccountEntity?,
+    private val pikpakApi: PikPakApi,
+    private val pikpakAccount: suspend () -> PikPakAccountEntity?,
     private val ilanzouApi: ILanzouApi,
     private val ilanzouAccount: suspend () -> ILanzouAccountEntity?
 ) : ViewModel() {
@@ -74,6 +78,9 @@ class DriveQuotaViewModel(
 
     private val _guangyaQuota = MutableStateFlow<QuotaInfo?>(null)
     val guangyaQuota: StateFlow<QuotaInfo?> = _guangyaQuota.asStateFlow()
+
+    private val _pikpakQuota = MutableStateFlow<QuotaInfo?>(null)
+    val pikpakQuota: StateFlow<QuotaInfo?> = _pikpakQuota.asStateFlow()
 
     private val _ilanzouQuota = MutableStateFlow<QuotaInfo?>(null)
     val ilanzouQuota: StateFlow<QuotaInfo?> = _ilanzouQuota.asStateFlow()
@@ -147,6 +154,15 @@ class DriveQuotaViewModel(
                         }.getOrNull()
                     }
                 }
+                // PikPak
+                launch {
+                    val pp = pikpakAccount()
+                    if (pp != null && pp.accessToken.isNotBlank()) {
+                        _pikpakQuota.value = runCatching {
+                            pikpakApi.getQuota(pp.accessToken, pp.deviceId)
+                        }.getOrNull()
+                    }
+                }
                 // 蓝奏云优享版
                 launch {
                     val il = ilanzouAccount()
@@ -181,6 +197,8 @@ class DriveQuotaViewModel(
         private val pan115Cookie: suspend () -> String?,
         private val guangyaApi: GuangYaApi,
         private val guangyaAccount: suspend () -> GuangYaAccountEntity?,
+        private val pikpakApi: PikPakApi,
+        private val pikpakAccount: suspend () -> PikPakAccountEntity?,
         private val ilanzouApi: ILanzouApi,
         private val ilanzouAccount: suspend () -> ILanzouAccountEntity?
     ) : ViewModelProvider.Factory {
@@ -195,6 +213,7 @@ class DriveQuotaViewModel(
                 pan123Api, pan123Token,
                 pan115Api, pan115Cookie,
                 guangyaApi, guangyaAccount,
+                pikpakApi, pikpakAccount,
                 ilanzouApi, ilanzouAccount
             ) as T
     }

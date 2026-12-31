@@ -108,6 +108,19 @@ data class GuangYaAccountEntity(
     override val remark: String = ""
 ) : MultiAccountEntity
 
+/** PikPak 云盘登录凭证（accessToken / refreshToken / deviceId 落库）。 */
+data class PikPakAccountEntity(
+    override val id: String = "pikpak",
+    val accessToken: String = "",
+    val refreshToken: String = "",
+    val deviceId: String = "",
+    val account: String = "",
+    override val nickname: String = "",
+    override val updatedAt: Long = System.currentTimeMillis(),
+    override val isPrimary: Boolean = true,
+    override val remark: String = ""
+) : MultiAccountEntity
+
 /** 蓝奏云优享版登录凭证（appToken 鉴权；账号密码用于重新登录）。 */
 data class ILanzouAccountEntity(
     override val id: String = "ilanzou",

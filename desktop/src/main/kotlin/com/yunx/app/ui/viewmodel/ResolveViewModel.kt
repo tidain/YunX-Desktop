@@ -27,6 +27,7 @@ import com.yunx.app.data.network.GitHubRelease
 import com.yunx.app.data.network.GitHubRepo
 import com.yunx.app.data.network.GitHubResponseCache
 import com.yunx.app.data.network.GuangYaConstants
+import com.yunx.app.data.network.PikPakConstants
 import com.yunx.app.data.network.ILanzouConstants
 import com.yunx.app.data.network.LanzouConstants
 import com.yunx.app.data.network.Pan115Constants
@@ -51,6 +52,8 @@ import com.yunx.app.data.repository.C139AccountRepository
 import com.yunx.app.data.repository.C139ResolveRepository
 import com.yunx.app.data.repository.GuangYaAccountRepository
 import com.yunx.app.data.repository.GuangYaResolveRepository
+import com.yunx.app.data.repository.PikPakAccountRepository
+import com.yunx.app.data.repository.PikPakResolveRepository
 import com.yunx.app.data.repository.ILanzouAccountRepository
 import com.yunx.app.data.repository.ILanzouResolveRepository
 import com.yunx.app.data.repository.LanzouAccountRepository
@@ -102,6 +105,8 @@ class ResolveViewModel(
     private val pan115ResolveRepository: Pan115ResolveRepository,
     private val guangyaAccountRepository: GuangYaAccountRepository,
     private val guangyaResolveRepository: GuangYaResolveRepository,
+    private val pikpakAccountRepository: PikPakAccountRepository,
+    private val pikpakResolveRepository: PikPakResolveRepository,
     private val ilanzouAccountRepository: ILanzouAccountRepository,
     private val ilanzouResolveRepository: ILanzouResolveRepository,
     private val lanzouAccountRepository: LanzouAccountRepository,
@@ -420,10 +425,10 @@ class ResolveViewModel(
         batchCancelRequested = true
     }
 
-    fun enterMultiSelect(file: ShareFile) {
+    fun enterMultiSelect(file: ShareFile? = null) {
         multiSelectMode = true
         _selected.clear()
-        _selected.add(file)
+        if (file != null) _selected.add(file)
     }
 
     fun toggleSelect(file: ShareFile) {
@@ -752,6 +757,7 @@ class ResolveViewModel(
         SharePlatform.PAN123 -> pan123AccountRepository.getAccount()?.accessToken
         SharePlatform.PAN115 -> pan115AccountRepository.getAccount()?.cookie
         SharePlatform.GUANGYA -> guangyaAccountRepository.ensureAccessToken()
+        SharePlatform.PIKPAK -> pikpakAccountRepository.ensureAccessToken()
         SharePlatform.ILANZOU -> ilanzouAccountRepository.getAccount()?.appToken
         SharePlatform.LANZOU -> lanzouAccountRepository.getAccount()?.cookie
         SharePlatform.GITHUB -> null
@@ -766,6 +772,7 @@ class ResolveViewModel(
         SharePlatform.PAN123 -> pan123ResolveRepository
         SharePlatform.PAN115 -> pan115ResolveRepository
         SharePlatform.GUANGYA -> guangyaResolveRepository
+        SharePlatform.PIKPAK -> pikpakResolveRepository
         SharePlatform.ILANZOU -> ilanzouResolveRepository
         SharePlatform.LANZOU -> lanzouResolveRepository
         else -> resolveRepository
@@ -789,6 +796,7 @@ class ResolveViewModel(
             SharePlatform.PAN123 -> pan123AccountRepository.allCredentials()
             SharePlatform.PAN115 -> pan115AccountRepository.allCredentials()
             SharePlatform.GUANGYA -> guangyaAccountRepository.allCredentials()
+            SharePlatform.PIKPAK -> pikpakAccountRepository.allCredentials()
             SharePlatform.ILANZOU -> ilanzouAccountRepository.allCredentials()
             SharePlatform.LANZOU -> lanzouAccountRepository.allCredentials()
             else -> emptyList()
@@ -834,6 +842,7 @@ class ResolveViewModel(
         SharePlatform.PAN123 -> "0"
         SharePlatform.PAN115 -> Pan115Constants.ROOT_CID
         SharePlatform.GUANGYA -> ""
+        SharePlatform.PIKPAK -> ""
         SharePlatform.ILANZOU -> ""
         SharePlatform.LANZOU -> ""
         SharePlatform.GITHUB -> "github:root"
@@ -848,6 +857,7 @@ class ResolveViewModel(
         SharePlatform.PAN123 -> "123云盘"
         SharePlatform.PAN115 -> "115网盘"
         SharePlatform.GUANGYA -> "光鸭云盘"
+        SharePlatform.PIKPAK -> "PikPak 云盘"
         SharePlatform.ILANZOU -> "蓝奏云优享版"
         SharePlatform.LANZOU -> "蓝奏云"
         SharePlatform.GITHUB -> "GitHub"
@@ -1898,6 +1908,7 @@ class ResolveViewModel(
         val isPan123 = currentPlatform == SharePlatform.PAN123
         val isPan115 = currentPlatform == SharePlatform.PAN115
         val isGuangYa = currentPlatform == SharePlatform.GUANGYA
+        val isPikPak = currentPlatform == SharePlatform.PIKPAK
         val isILanzou = currentPlatform == SharePlatform.ILANZOU
         val isLanzou = currentPlatform == SharePlatform.LANZOU
         val isQuark = currentPlatform == SharePlatform.QUARK
@@ -1910,6 +1921,7 @@ class ResolveViewModel(
             isPan123 -> DownloadPlatform.PAN123
             isPan115 -> DownloadPlatform.PAN115
             isGuangYa -> DownloadPlatform.GUANGYA
+            isPikPak -> DownloadPlatform.PIKPAK
             isILanzou -> DownloadPlatform.ILANZOU
             isLanzou -> DownloadPlatform.LANZOU
             else -> DownloadPlatform.QUARK
@@ -1956,6 +1968,10 @@ class ResolveViewModel(
             isGuangYa -> mapOf(
                 "User-Agent" to GuangYaConstants.WEB_UA,
                 "Referer" to GuangYaConstants.DOWNLOAD_REFERER
+            )
+            // PikPak 直链为签名地址，下载带桌面 UA 即可
+            isPikPak -> mapOf(
+                "User-Agent" to PikPakConstants.WEB_UA
             )
             // 蓝奏优享直链为 CDN 地址，下载带 UA + Referer + Origin，不带 Cookie
             isILanzou -> mapOf(
@@ -2120,6 +2136,8 @@ class ResolveViewModel(
         private val pan115ResolveRepository: Pan115ResolveRepository,
         private val guangyaAccountRepository: GuangYaAccountRepository,
         private val guangyaResolveRepository: GuangYaResolveRepository,
+        private val pikpakAccountRepository: PikPakAccountRepository,
+        private val pikpakResolveRepository: PikPakResolveRepository,
         private val ilanzouAccountRepository: ILanzouAccountRepository,
         private val ilanzouResolveRepository: ILanzouResolveRepository,
         private val lanzouAccountRepository: LanzouAccountRepository,
@@ -2147,6 +2165,7 @@ class ResolveViewModel(
                 pan123AccountRepository, pan123ResolveRepository,
                 pan115AccountRepository, pan115ResolveRepository,
                 guangyaAccountRepository, guangyaResolveRepository,
+                pikpakAccountRepository, pikpakResolveRepository,
                 ilanzouAccountRepository, ilanzouResolveRepository,
                 lanzouAccountRepository, lanzouResolveRepository,
                 downloadManager,

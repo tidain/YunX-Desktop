@@ -62,6 +62,7 @@ import androidx.compose.ui.unit.dp
 import com.yunx.app.data.db.BaiduAccountEntity
 import com.yunx.app.data.db.C139AccountEntity
 import com.yunx.app.data.db.GuangYaAccountEntity
+import com.yunx.app.data.db.PikPakAccountEntity
 import com.yunx.app.data.db.ILanzouAccountEntity
 import com.yunx.app.data.db.LanzouAccountEntity
 import com.yunx.app.data.db.Pan115AccountEntity
@@ -79,6 +80,7 @@ import com.yunx.app.ui.viewmodel.BaiduCloudViewModel
 import com.yunx.app.ui.viewmodel.C139CloudViewModel
 import com.yunx.app.ui.viewmodel.DriveQuotaViewModel
 import com.yunx.app.ui.viewmodel.GuangYaCloudViewModel
+import com.yunx.app.ui.viewmodel.PikPakCloudViewModel
 import com.yunx.app.ui.viewmodel.ILanzouCloudViewModel
 import com.yunx.app.ui.viewmodel.LanzouCloudViewModel
 import com.yunx.app.ui.viewmodel.MultiAccountViewModel
@@ -118,6 +120,7 @@ fun DriveScreen(
     pan123Account: Pan123AccountEntity?,
     pan115Account: Pan115AccountEntity?,
     guangyaAccount: GuangYaAccountEntity?,
+    pikpakAccount: PikPakAccountEntity?,
     ilanzouAccount: ILanzouAccountEntity?,
     lanzouAccount: LanzouAccountEntity?,
     /** 夸克云盘浏览 ViewModel（网盘 Tab 内切换展示，非全屏） */
@@ -136,6 +139,8 @@ fun DriveScreen(
     pan115CloudViewModel: Pan115CloudViewModel,
     /** 光鸭云盘浏览 ViewModel */
     guangyaCloudViewModel: GuangYaCloudViewModel,
+    /** PikPak 云盘浏览 ViewModel */
+    pikpakCloudViewModel: PikPakCloudViewModel,
     /** 蓝奏云优享版云盘浏览 ViewModel */
     ilanzouCloudViewModel: ILanzouCloudViewModel,
     /** 蓝奏云云盘浏览 ViewModel */
@@ -160,6 +165,8 @@ fun DriveScreen(
     onPan115Logout: () -> Unit,
     onGuangYaLogin: () -> Unit,
     onGuangYaLogout: () -> Unit,
+    onPikPakLogin: () -> Unit,
+    onPikPakLogout: () -> Unit,
     onILanzouLogin: () -> Unit,
     onILanzouLogout: () -> Unit,
     onLanzouLogin: () -> Unit,
@@ -196,6 +203,7 @@ fun DriveScreen(
     var showPan123Sheet by remember { mutableStateOf(false) }
     var showPan115Sheet by remember { mutableStateOf(false) }
     var showGuangYaSheet by remember { mutableStateOf(false) }
+    var showPikPakSheet by remember { mutableStateOf(false) }
     var showILanzouSheet by remember { mutableStateOf(false) }
     var showLanzouSheet by remember { mutableStateOf(false) }
     // GitHub 卡片「更多」菜单（浏览主页 / 配置 Token / 清除 Token）
@@ -216,6 +224,7 @@ fun DriveScreen(
     var showPan115Cloud by rememberSaveable { mutableStateOf(false) }
     // 光鸭云盘浏览：网盘 Tab 内切换（非全屏）
     var showGuangYaCloud by rememberSaveable { mutableStateOf(false) }
+    var showPikPakCloud by rememberSaveable { mutableStateOf(false) }
     // 蓝奏云优享版云盘浏览：网盘 Tab 内切换（非全屏）
     var showILanzouCloud by rememberSaveable { mutableStateOf(false) }
     // 蓝奏云云盘浏览：网盘 Tab 内切换（非全屏）
@@ -278,6 +287,13 @@ fun DriveScreen(
         avatarText = "光",
         isLoggedIn = guangyaAccount != null
     )
+    val pikpak = DriveAccount(
+        id = "pikpak",
+        name = "PikPak 云盘",
+        description = pikpakAccount?.nickname?.let { maskAccountText(it) } ?: "点击登录，支持解析下载",
+        avatarText = "P",
+        isLoggedIn = pikpakAccount != null
+    )
     val ilanzou = DriveAccount(
         id = "ilanzou",
         name = "蓝奏云优享版",
@@ -319,6 +335,7 @@ fun DriveScreen(
             showPan123Cloud -> 6
             showPan115Cloud -> 7
             showGuangYaCloud -> 8
+            showPikPakCloud -> 11
             showILanzouCloud -> 9
             showLanzouCloud -> 10
             else -> 0
@@ -376,6 +393,11 @@ fun DriveScreen(
             viewModel = guangyaCloudViewModel,
             scrollBehavior = scrollBehavior,
             onExit = { showGuangYaCloud = false },
+            onDownloadStarted = onDownloadStarted
+        )
+        11 -> PikPakCloudScreen(
+            viewModel = pikpakCloudViewModel,
+            onExit = { showPikPakCloud = false },
             onDownloadStarted = onDownloadStarted
         )
         9 -> ILanzouCloudScreen(
@@ -531,6 +553,22 @@ fun DriveScreen(
                         },
                         onMoreClick = if (guangya.isLoggedIn) {
                             { showGuangYaSheet = true }
+                        } else {
+                            null
+                        }
+                    )
+                }
+                item(key = pikpak.id) {
+                    DriveAccountCard(
+                        account = pikpak,
+                        quota = driveQuotaViewModel.pikpakQuota.collectAsState().value,
+                        onClick = if (pikpak.isLoggedIn) {
+                            { showPikPakCloud = true }
+                        } else {
+                            onPikPakLogin
+                        },
+                        onMoreClick = if (pikpak.isLoggedIn) {
+                            { showPikPakSheet = true }
                         } else {
                             null
                         }
@@ -735,6 +773,23 @@ fun DriveScreen(
                 onAddAccount(DownloadPlatform.GUANGYA)
             },
             onDismiss = { showGuangYaSheet = false }
+        )
+    }
+
+    // 已登录 PikPak 云盘：点击卡片弹出账号管理弹窗
+    if (showPikPakSheet && pikpakAccount != null) {
+        val accounts by multiAccount.accountsOf(DownloadPlatform.PIKPAK).collectAsState()
+        PikPakAccountSheet(
+            account = pikpakAccount,
+            accounts = accounts,
+            onSetPrimary = { multiAccount.setPrimary(DownloadPlatform.PIKPAK, it) },
+            onRename = { id, remark -> multiAccount.rename(DownloadPlatform.PIKPAK, id, remark) },
+            onRemove = { multiAccount.remove(DownloadPlatform.PIKPAK, it) },
+            onAddAccount = {
+                showPikPakSheet = false
+                onAddAccount(DownloadPlatform.PIKPAK)
+            },
+            onDismiss = { showPikPakSheet = false }
         )
     }
 

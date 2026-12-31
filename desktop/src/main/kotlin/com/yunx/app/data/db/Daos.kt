@@ -102,6 +102,18 @@ interface GuangYaAccountDao {
     suspend fun clear()
 }
 
+interface PikPakAccountDao {
+    fun observeAccount(): Flow<PikPakAccountEntity?>
+    fun observeAccounts(): Flow<List<PikPakAccountEntity>>
+    suspend fun upsert(account: PikPakAccountEntity)
+    suspend fun getAccount(): PikPakAccountEntity?
+    suspend fun getAccounts(): List<PikPakAccountEntity>
+    suspend fun setPrimary(id: String)
+    suspend fun updateRemark(id: String, remark: String)
+    suspend fun deleteById(id: String)
+    suspend fun clear()
+}
+
 interface ILanzouAccountDao {
     fun observeAccount(): Flow<ILanzouAccountEntity?>
     fun observeAccounts(): Flow<List<ILanzouAccountEntity>>

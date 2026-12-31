@@ -224,6 +224,11 @@ fun ShareDetailScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
+                            if (files.isNotEmpty()) {
+                                TextButton(onClick = { viewModel.enterMultiSelect(null) }) {
+                                    Text("多选")
+                                }
+                            }
                             IconButton(onClick = onShowHistory) {
                                 Icon(
                                     imageVector = Icons.Outlined.History,

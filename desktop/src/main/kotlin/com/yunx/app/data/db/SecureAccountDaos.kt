@@ -148,6 +148,25 @@ internal object SecureAccountDaos {
         override suspend fun clear() = raw.clear()
     }
 
+    fun pikpak(raw: PikPakAccountDao, cipher: CredentialCipher): PikPakAccountDao = object : PikPakAccountDao {
+        override fun observeAccount(): Flow<PikPakAccountEntity?> = raw.observeAccount().map { value ->
+            value?.let { decryptPikPak(raw, cipher, it) }
+        }
+        override suspend fun upsert(account: PikPakAccountEntity) = withContext(Dispatchers.IO) {
+            raw.upsert(encryptPikPak(cipher, account))
+        }
+        override fun observeAccounts(): Flow<List<PikPakAccountEntity>> = raw.observeAccounts().map { list ->
+            list.mapNotNull { decryptPikPak(raw, cipher, it) }
+        }
+        override suspend fun getAccount(): PikPakAccountEntity? = raw.getAccount()?.let { decryptPikPak(raw, cipher, it) }
+        override suspend fun getAccounts(): List<PikPakAccountEntity> =
+            raw.getAccounts().mapNotNull { decryptPikPak(raw, cipher, it) }
+        override suspend fun setPrimary(id: String) = raw.setPrimary(id)
+        override suspend fun updateRemark(id: String, remark: String) = raw.updateRemark(id, remark)
+        override suspend fun deleteById(id: String) = raw.deleteById(id)
+        override suspend fun clear() = raw.clear()
+    }
+
     fun ilanzou(raw: ILanzouAccountDao, cipher: CredentialCipher): ILanzouAccountDao = object : ILanzouAccountDao {
         override fun observeAccount(): Flow<ILanzouAccountEntity?> = raw.observeAccount().map { value ->
             value?.let { decryptILanzou(raw, cipher, it) }
@@ -282,6 +301,23 @@ internal object SecureAccountDaos {
             }
         }
 
+    private suspend fun decryptPikPak(raw: PikPakAccountDao, cipher: CredentialCipher, stored: PikPakAccountEntity): PikPakAccountEntity? =
+        withContext(Dispatchers.IO) {
+            decryptOrNull {
+                val plain = stored.copy(
+                    accessToken = cipher.decrypt(stored.accessToken, "pikpak.accessToken"),
+                    refreshToken = cipher.decrypt(stored.refreshToken, "pikpak.refreshToken"),
+                    deviceId = cipher.decrypt(stored.deviceId, "pikpak.deviceId")
+                )
+                if (listOf(stored.accessToken, stored.refreshToken, stored.deviceId)
+                        .any { !cipher.isEncrypted(it) }
+                ) {
+                    raw.upsert(encryptPikPak(cipher, plain))
+                }
+                plain
+            }
+        }
+
     private suspend fun decryptILanzou(raw: ILanzouAccountDao, cipher: CredentialCipher, stored: ILanzouAccountEntity): ILanzouAccountEntity? =
         withContext(Dispatchers.IO) {
             decryptOrNull {
@@ -376,6 +412,11 @@ internal object SecureAccountDaos {
         refreshToken = cipher.encrypt(value.refreshToken, "guangya.refreshToken"),
         deviceId = cipher.encrypt(value.deviceId, "guangya.deviceId"),
         deviceSign = cipher.encrypt(value.deviceSign, "guangya.deviceSign")
+    )
+    private fun encryptPikPak(cipher: CredentialCipher, value: PikPakAccountEntity) = value.copy(
+        accessToken = cipher.encrypt(value.accessToken, "pikpak.accessToken"),
+        refreshToken = cipher.encrypt(value.refreshToken, "pikpak.refreshToken"),
+        deviceId = cipher.encrypt(value.deviceId, "pikpak.deviceId")
     )
     private fun encryptILanzou(cipher: CredentialCipher, value: ILanzouAccountEntity) = value.copy(
         appToken = cipher.encrypt(value.appToken, "ilanzou.appToken"),

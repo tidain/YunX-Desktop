@@ -122,6 +122,7 @@ private val threadPlatformSections = listOf(
             ThreadPlatform(DownloadPlatform.PAN123, "123 云盘"),
             ThreadPlatform(DownloadPlatform.PAN115, "115 网盘"),
             ThreadPlatform(DownloadPlatform.GUANGYA, "光鸭云盘"),
+            ThreadPlatform(DownloadPlatform.PIKPAK, "PikPak 云盘"),
             ThreadPlatform(DownloadPlatform.ILANZOU, "蓝奏云优享版"),
             ThreadPlatform(DownloadPlatform.LANZOU, "蓝奏云"),
         )
@@ -1467,7 +1468,11 @@ fun SettingsScreen(
                                         settingsRepo.proxyMode = SettingsRepository.PROXY_MODE_MANUAL
                                         settingsRepo.proxyHost = host
                                         settingsRepo.proxyPort = port
-                                        HttpClients.setProxy(host, port)
+                                        if ("://" in host) {
+                                            HttpClients.setProxyUrl("$host:$port")
+                                        } else {
+                                            HttpClients.setProxy(host, port)
+                                        }
                                         proxyMode = SettingsRepository.PROXY_MODE_MANUAL
                                         proxyHost = host
                                         proxyPort = port.toString()

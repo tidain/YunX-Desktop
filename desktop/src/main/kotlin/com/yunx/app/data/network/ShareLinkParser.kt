@@ -1,7 +1,7 @@
 package com.yunx.app.data.network
 
 /** 网盘平台 */
-enum class SharePlatform { QUARK, UC, XUNLEI, BAIDU, C139, PAN123, PAN115, GUANGYA, ILANZOU, LANZOU, GITHUB }
+enum class SharePlatform { QUARK, UC, XUNLEI, BAIDU, C139, PAN123, PAN115, GUANGYA, PIKPAK, ILANZOU, LANZOU, GITHUB }
 
 /**
  * 解析结果：share_id + 提取码 + 平台。
@@ -41,6 +41,9 @@ object ShareLinkParser {
     private val pwdIn115UrlRegex = Regex("""[?&]password=([A-Za-z0-9]+)""")
     // 光鸭云盘分享链接：https://www.guangyapan.com/s/{shareId}；shareId 字符集 [A-Za-z0-9_-]+
     private val guangyaShareIdRegex = Regex("""guangyapan\.com/s/([A-Za-z0-9_-]+)""", RegexOption.IGNORE_CASE)
+    // PikPak 分享链接：https://mypikpak.com/s/{shareId} 或 https://pikpak.io/s/{shareId}（可带子目录段）
+    private val pikpakShareIdRegex =
+        Regex("""(?:my)?pikpak\.(?:com|io)/s/([A-Za-z0-9_-]+)""", RegexOption.IGNORE_CASE)
     // 蓝奏云优享版分享链接：{ilanzou host}/s/{id}。先于蓝奏云判断，避免与蓝奏云混淆
     // （该平台无分享解析接口，解析入口会给出明确提示）。
     private val ilanzouShareIdRegex =
@@ -126,6 +129,12 @@ object ShareLinkParser {
             val pwd = pwdInUrlRegex.find(url)?.groupValues?.getOrNull(1)
                 ?: pwdInTextRegex.find(text)?.groupValues?.getOrNull(1)
             return ParsedShare(shareId = sid, pwd = pwd, platform = SharePlatform.GUANGYA)
+        }
+        // PikPak 链接：https://mypikpak.com/s/{shareId}（提取码可由 ?pwd=/passcode= 或文案指定）
+        pikpakShareIdRegex.find(url)?.groupValues?.getOrNull(1)?.let { sid ->
+            val pwd = pwdInLanzouUrlRegex.find(url)?.groupValues?.getOrNull(1)
+                ?: pwdInTextRegex.find(text)?.groupValues?.getOrNull(1)
+            return ParsedShare(shareId = sid, pwd = pwd, platform = SharePlatform.PIKPAK)
         }
         // 蓝奏云优享版链接（先于蓝奏云判断，避免混淆）
         ilanzouShareIdRegex.find(url)?.groupValues?.getOrNull(1)?.let { sid ->

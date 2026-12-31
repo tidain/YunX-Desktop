@@ -28,6 +28,7 @@ class AccountDirectory(private val db: AppDatabase) {
         DownloadPlatform.PAN123 -> db.pan123AccountDao().observeAccounts()
         DownloadPlatform.PAN115 -> db.pan115AccountDao().observeAccounts()
         DownloadPlatform.GUANGYA -> db.guangyaAccountDao().observeAccounts()
+        DownloadPlatform.PIKPAK -> db.pikpakAccountDao().observeAccounts()
         DownloadPlatform.ILANZOU -> db.ilanzouAccountDao().observeAccounts()
         DownloadPlatform.LANZOU -> db.lanzouAccountDao().observeAccounts()
         else -> flowOf(emptyList())
@@ -43,6 +44,7 @@ class AccountDirectory(private val db: AppDatabase) {
         DownloadPlatform.PAN123 -> db.pan123AccountDao().getAccounts()
         DownloadPlatform.PAN115 -> db.pan115AccountDao().getAccounts()
         DownloadPlatform.GUANGYA -> db.guangyaAccountDao().getAccounts()
+        DownloadPlatform.PIKPAK -> db.pikpakAccountDao().getAccounts()
         DownloadPlatform.ILANZOU -> db.ilanzouAccountDao().getAccounts()
         DownloadPlatform.LANZOU -> db.lanzouAccountDao().getAccounts()
         else -> emptyList()
@@ -108,6 +110,10 @@ class AccountDirectory(private val db: AppDatabase) {
         }
 
         DownloadPlatform.GUANGYA -> db.guangyaAccountDao().let { d ->
+            WriteOps({ d.setPrimary(it) }, { id, r -> d.updateRemark(id, r) }, { d.deleteById(it) })
+        }
+
+        DownloadPlatform.PIKPAK -> db.pikpakAccountDao().let { d ->
             WriteOps({ d.setPrimary(it) }, { id, r -> d.updateRemark(id, r) }, { d.deleteById(it) })
         }
 

@@ -43,6 +43,7 @@ fun drivePlatformLogoAsset(platformId: String): String? = when (platformId.lower
     "pan123" -> "platform_logos/123pan.png"
     "pan115" -> "platform_logos/pan115.png"
     "guangya" -> "platform_logos/guangya.png"
+    "pikpak" -> "platform_logos/pikpak.png"
     "ilanzou" -> "platform_logos/ilanzou.png"
     "lanzou" -> "platform_logos/lanzou.png"
     "github" -> "platform_logos/github.png"

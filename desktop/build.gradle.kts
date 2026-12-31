@@ -223,6 +223,10 @@ val compileDarkMode by tasks.registering(Exec::class) {
     val vcvars = findMsvcVcvars()
     inputs.file(darkModeSrc)
     outputs.file(darkModeOut)
+    onlyIf {
+        if (vcvars != null) true
+        else !darkModeOut.isFile
+    }
     doFirst {
         nativeOutDir.mkdirs()
     }

@@ -28,11 +28,15 @@ object HttpClients {
     @Volatile
     private var downloadCache: OkHttpClient? = null
 
-    /** 当前生效的 HTTP 代理主机；null 表示直连 */
+    /** 当前生效的代理类型（HTTP 或 SOCKS） */
+    @Volatile
+    private var proxyType: Proxy.Type = Proxy.Type.HTTP
+
+    /** 当前生效的 HTTP/SOCKS 代理主机；null 表示直连 */
     @Volatile
     private var proxyHost: String? = null
 
-    /** 当前生效的 HTTP 代理端口；0 表示直连 */
+    /** 当前生效的代理端口；0 表示直连 */
     @Volatile
     private var proxyPort: Int = 0
 
@@ -41,18 +45,46 @@ object HttpClients {
     private var http2Enabled: Boolean = false
 
     /**
-     * 配置全局 HTTP 代理。host 为 null 或 port 不在 1-65535 时视为不使用代理（直连）。
+     * 配置全局代理（支持 HTTP 与 SOCKS）。host 为 null 或 port 不在 1-65535 时视为直连。
      * 调用后清空已构建的客户端缓存，使下次获取时按新代理重建，立即生效。
-     * 本对象不持有外部状态，仅依赖 java.net 标准库与 OkHttp 内置代理支持。
      */
-    fun setProxy(host: String?, port: Int) {
+    fun setProxy(host: String?, port: Int, type: Proxy.Type = Proxy.Type.HTTP) {
         synchronized(lock) {
             proxyHost = host
             proxyPort = port
+            proxyType = type
             // 使既有客户端失效：下次 apiClient()/downloadClient() 时重建，代理立即生效
             apiCache = null
             downloadCache = null
         }
+    }
+
+    /** 解析 `socks5://host:port`、`http://host:port` 或 `host:port` 并应用全局代理 */
+    fun setProxyUrl(spec: String?): Boolean {
+        val raw = spec?.trim().orEmpty()
+        if (raw.isBlank()) {
+            setProxy(null, 0)
+            return false
+        }
+        val normalized = if ("://" in raw) raw else "http://$raw"
+        val uri = runCatching { java.net.URI(normalized) }.getOrNull() ?: return false
+        val host = uri.host ?: return false
+        val port = uri.port
+        if (port !in 1..65535) return false
+        val type = when (uri.scheme?.lowercase()) {
+            "socks", "socks4", "socks5", "socks5h" -> Proxy.Type.SOCKS
+            else -> Proxy.Type.HTTP
+        }
+        setProxy(host, port, type)
+        return true
+    }
+
+    /** 返回供 JCEF/Chromium `--proxy-server=` 使用的代理串；直连返回 null */
+    fun currentProxyServerArg(): String? {
+        val host = proxyHost ?: return null
+        if (proxyPort !in 1..65535) return null
+        val scheme = if (proxyType == Proxy.Type.SOCKS) "socks5" else "http"
+        return "$scheme://$host:$proxyPort"
     }
 
     /**
@@ -78,7 +110,7 @@ object HttpClients {
     private fun currentProxy(): Proxy? {
         val host = proxyHost ?: return null
         if (proxyPort !in 1..65535) return null
-        return Proxy(Proxy.Type.HTTP, InetSocketAddress(host, proxyPort))
+        return Proxy(proxyType, InetSocketAddress(host, proxyPort))
     }
 
     /** 普通 API 客户端（各平台 API、HLS、更新检查） */

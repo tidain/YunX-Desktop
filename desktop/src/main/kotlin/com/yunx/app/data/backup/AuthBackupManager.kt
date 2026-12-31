@@ -6,6 +6,8 @@ import com.yunx.app.data.db.C139AccountDao
 import com.yunx.app.data.db.C139AccountEntity
 import com.yunx.app.data.db.GuangYaAccountDao
 import com.yunx.app.data.db.GuangYaAccountEntity
+import com.yunx.app.data.db.PikPakAccountDao
+import com.yunx.app.data.db.PikPakAccountEntity
 import com.yunx.app.data.db.ILanzouAccountDao
 import com.yunx.app.data.db.ILanzouAccountEntity
 import com.yunx.app.data.db.LanzouAccountDao
@@ -47,6 +49,7 @@ class AuthBackupManager(
     private val pan123Dao: Pan123AccountDao,
     private val pan115Dao: Pan115AccountDao,
     private val guangyaDao: GuangYaAccountDao,
+    private val pikpakDao: PikPakAccountDao,
     private val ilanzouDao: ILanzouAccountDao,
     private val lanzouDao: LanzouAccountDao,
     private val videoAccountDao: VideoAccountDao
@@ -160,6 +163,18 @@ class AuthBackupManager(
                     .put("refreshToken", a.refreshToken)
                     .put("deviceId", a.deviceId)
                     .put("deviceSign", a.deviceSign)
+                    .put("account", a.account)
+                    .put("nickname", a.nickname)
+                    .put("updatedAt", a.updatedAt)
+            )
+        }
+        pikpakDao.getAccount()?.let { a ->
+            if (!onlyLoggedIn || a.accessToken.isNotBlank() || a.refreshToken.isNotBlank()) accounts.put(
+                JSONObject()
+                    .put("platform", "pikpak")
+                    .put("accessToken", a.accessToken)
+                    .put("refreshToken", a.refreshToken)
+                    .put("deviceId", a.deviceId)
                     .put("account", a.account)
                     .put("nickname", a.nickname)
                     .put("updatedAt", a.updatedAt)
@@ -363,6 +378,22 @@ class AuthBackupManager(
                                 refreshToken = obj.optString("refreshToken"),
                                 deviceId = obj.optString("deviceId"),
                                 deviceSign = obj.optString("deviceSign"),
+                                account = obj.optString("account"),
+                                nickname = obj.optString("nickname"),
+                                updatedAt = obj.optLong("updatedAt", System.currentTimeMillis())
+                            )
+                        ); count++
+                    }
+                }
+                "pikpak" -> {
+                    val t = obj.optString("accessToken")
+                    val rt = obj.optString("refreshToken")
+                    if (t.isNotBlank() || rt.isNotBlank()) {
+                        pikpakDao.upsert(
+                            PikPakAccountEntity(
+                                id = "pikpak", accessToken = t,
+                                refreshToken = rt,
+                                deviceId = obj.optString("deviceId"),
                                 account = obj.optString("account"),
                                 nickname = obj.optString("nickname"),
                                 updatedAt = obj.optLong("updatedAt", System.currentTimeMillis())

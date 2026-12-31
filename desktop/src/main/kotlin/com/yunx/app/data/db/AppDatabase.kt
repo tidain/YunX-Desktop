@@ -34,6 +34,7 @@ class AppDatabase private constructor(private val conn: Connection) {
     private val rawPan123 = JdbcPan123AccountDao(conn)
     private val rawPan115 = JdbcPan115AccountDao(conn)
     private val rawGuangYa = JdbcGuangYaAccountDao(conn)
+    private val rawPikPak = JdbcPikPakAccountDao(conn)
     private val rawILanzou = JdbcILanzouAccountDao(conn)
     private val rawLanzou = JdbcLanzouAccountDao(conn)
     private val rawVideo = JdbcVideoAccountDao(conn)
@@ -49,6 +50,7 @@ class AppDatabase private constructor(private val conn: Connection) {
     fun pan123AccountDao(): Pan123AccountDao = SecureAccountDaos.pan123(rawPan123, credentialCipher)
     fun pan115AccountDao(): Pan115AccountDao = SecureAccountDaos.pan115(rawPan115, credentialCipher)
     fun guangyaAccountDao(): GuangYaAccountDao = SecureAccountDaos.guangya(rawGuangYa, credentialCipher)
+    fun pikpakAccountDao(): PikPakAccountDao = SecureAccountDaos.pikpak(rawPikPak, credentialCipher)
     fun ilanzouAccountDao(): ILanzouAccountDao = SecureAccountDaos.ilanzou(rawILanzou, credentialCipher)
     fun lanzouAccountDao(): LanzouAccountDao = SecureAccountDaos.lanzou(rawLanzou, credentialCipher)
     fun videoAccountDao(): VideoAccountDao = SecureAccountDaos.videoAccount(rawVideo, credentialCipher)
@@ -258,7 +260,7 @@ class AppDatabase private constructor(private val conn: Connection) {
 
         private val ACCOUNT_TABLES = listOf(
             "quark_account", "uc_account", "xunlei_account", "baidu_account", "c139_account",
-            "pan123_account", "pan115_account", "guangya_account", "ilanzou_account", "lanzou_account"
+            "pan123_account", "pan115_account", "guangya_account", "pikpak_account", "ilanzou_account", "lanzou_account"
         )
 
         /** Room v13 最终 schema 的 DDL（全新库直接建最终形态）。 */
@@ -271,6 +273,7 @@ class AppDatabase private constructor(private val conn: Connection) {
             "CREATE TABLE IF NOT EXISTS pan123_account (id TEXT PRIMARY KEY NOT NULL, accessToken TEXT NOT NULL, account TEXT NOT NULL, nickname TEXT NOT NULL, updatedAt INTEGER NOT NULL, isPrimary INTEGER NOT NULL DEFAULT 1, remark TEXT NOT NULL DEFAULT '')",
             "CREATE TABLE IF NOT EXISTS pan115_account (id TEXT PRIMARY KEY NOT NULL, cookie TEXT NOT NULL, nickname TEXT NOT NULL, updatedAt INTEGER NOT NULL, isPrimary INTEGER NOT NULL DEFAULT 1, remark TEXT NOT NULL DEFAULT '')",
             "CREATE TABLE IF NOT EXISTS guangya_account (id TEXT PRIMARY KEY NOT NULL, accessToken TEXT NOT NULL, refreshToken TEXT NOT NULL, deviceId TEXT NOT NULL, deviceSign TEXT NOT NULL, account TEXT NOT NULL, nickname TEXT NOT NULL, updatedAt INTEGER NOT NULL, isPrimary INTEGER NOT NULL DEFAULT 1, remark TEXT NOT NULL DEFAULT '')",
+            "CREATE TABLE IF NOT EXISTS pikpak_account (id TEXT PRIMARY KEY NOT NULL, accessToken TEXT NOT NULL, refreshToken TEXT NOT NULL, deviceId TEXT NOT NULL, account TEXT NOT NULL, nickname TEXT NOT NULL, updatedAt INTEGER NOT NULL, isPrimary INTEGER NOT NULL DEFAULT 1, remark TEXT NOT NULL DEFAULT '')",
             "CREATE TABLE IF NOT EXISTS ilanzou_account (id TEXT PRIMARY KEY NOT NULL, appToken TEXT NOT NULL, uuid TEXT NOT NULL, account TEXT NOT NULL, password TEXT NOT NULL, userId TEXT NOT NULL, nickname TEXT NOT NULL, updatedAt INTEGER NOT NULL, isPrimary INTEGER NOT NULL DEFAULT 1, remark TEXT NOT NULL DEFAULT '')",
             "CREATE TABLE IF NOT EXISTS lanzou_account (id TEXT PRIMARY KEY NOT NULL, cookie TEXT NOT NULL, nickname TEXT NOT NULL, updatedAt INTEGER NOT NULL, isPrimary INTEGER NOT NULL DEFAULT 1, remark TEXT NOT NULL DEFAULT '')",
             "CREATE TABLE IF NOT EXISTS video_account (id TEXT PRIMARY KEY NOT NULL, platform TEXT NOT NULL, cookie TEXT NOT NULL, nickname TEXT NOT NULL, updatedAt INTEGER NOT NULL, isPrimary INTEGER NOT NULL DEFAULT 1, remark TEXT NOT NULL DEFAULT '')",
@@ -673,6 +676,43 @@ private class JdbcGuangYaAccountDao(conn: Connection) : GuangYaAccountDao {
     override suspend fun upsert(account: GuangYaAccountEntity) = dbIo { d.upsert(account) }
     override suspend fun getAccount(): GuangYaAccountEntity? = dbIo { d.primary() }
     override suspend fun getAccounts(): List<GuangYaAccountEntity> = dbIo { d.loadAll() }
+    override suspend fun setPrimary(id: String) = dbIo { d.setPrimary(id) }
+    override suspend fun updateRemark(id: String, remark: String) = dbIo { d.updateRemark(id, remark) }
+    override suspend fun deleteById(id: String) = dbIo { d.deleteById(id) }
+    override suspend fun clear() = dbIo { d.clear() }
+}
+
+private class JdbcPikPakAccountDao(conn: Connection) : PikPakAccountDao {
+    private val d = JdbcAccountTable(
+        conn, "pikpak_account",
+        listOf("id", "accessToken", "refreshToken", "deviceId", "account", "nickname", "updatedAt", "isPrimary", "remark"),
+        read = { rs ->
+            PikPakAccountEntity(
+                id = rs.getString("id"),
+                accessToken = rs.getString("accessToken"),
+                refreshToken = rs.getString("refreshToken"),
+                deviceId = rs.getString("deviceId"),
+                account = rs.getString("account"),
+                nickname = rs.getString("nickname"),
+                updatedAt = rs.getLong("updatedAt"),
+                isPrimary = runCatching { rs.getInt("isPrimary") != 0 }.getOrDefault(true),
+                remark = runCatching { rs.getString("remark") }.getOrDefault("")
+            )
+        },
+        bind = { ps, a ->
+            ps.setString(1, a.id); ps.setString(2, a.accessToken); ps.setString(3, a.refreshToken)
+            ps.setString(4, a.deviceId); ps.setString(5, a.account); ps.setString(6, a.nickname)
+            ps.setLong(7, a.updatedAt); ps.setInt(8, if (a.isPrimary) 1 else 0); ps.setString(9, a.remark)
+        },
+        primaryOf = { it.isPrimary }
+    )
+
+    override fun observeAccount(): Flow<PikPakAccountEntity?> =
+        d.rows.map { list -> list.firstOrNull { it.isPrimary } ?: list.firstOrNull() }
+    override fun observeAccounts(): Flow<List<PikPakAccountEntity>> = d.rows
+    override suspend fun upsert(account: PikPakAccountEntity) = dbIo { d.upsert(account) }
+    override suspend fun getAccount(): PikPakAccountEntity? = dbIo { d.primary() }
+    override suspend fun getAccounts(): List<PikPakAccountEntity> = dbIo { d.loadAll() }
     override suspend fun setPrimary(id: String) = dbIo { d.setPrimary(id) }
     override suspend fun updateRemark(id: String, remark: String) = dbIo { d.updateRemark(id, remark) }
     override suspend fun deleteById(id: String) = dbIo { d.deleteById(id) }

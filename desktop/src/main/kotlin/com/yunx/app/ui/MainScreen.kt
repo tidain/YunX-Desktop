@@ -75,6 +75,7 @@ import com.yunx.app.data.network.GitHubApi
 import com.yunx.app.data.network.GitHubMirror
 import com.yunx.app.data.network.GitHubTokenStore
 import com.yunx.app.data.network.GuangYaApi
+import com.yunx.app.data.network.PikPakApi
 import com.yunx.app.data.network.HttpClients
 import com.yunx.app.data.network.ILanzouApi
 import com.yunx.app.data.network.LanzouApi
@@ -104,6 +105,8 @@ import com.yunx.app.data.repository.C139AccountRepository
 import com.yunx.app.data.repository.C139ResolveRepository
 import com.yunx.app.data.repository.GuangYaAccountRepository
 import com.yunx.app.data.repository.GuangYaResolveRepository
+import com.yunx.app.data.repository.PikPakAccountRepository
+import com.yunx.app.data.repository.PikPakResolveRepository
 import com.yunx.app.data.repository.ILanzouAccountRepository
 import com.yunx.app.data.repository.ILanzouResolveRepository
 import com.yunx.app.data.repository.LanzouAccountRepository
@@ -127,6 +130,7 @@ import com.yunx.app.ui.components.OverlayDialogHost
 import com.yunx.app.ui.login.BaiduLoginScreen
 import com.yunx.app.ui.login.C139LoginScreen
 import com.yunx.app.ui.login.GuangYaLoginScreen
+import com.yunx.app.ui.login.PikPakLoginScreen
 import com.yunx.app.ui.login.ILanzouLoginScreen
 import com.yunx.app.ui.login.LanzouLoginScreen
 import com.yunx.app.ui.login.Pan115LoginScreen
@@ -168,6 +172,8 @@ import com.yunx.app.ui.viewmodel.DownloadViewModel
 import com.yunx.app.ui.viewmodel.DriveQuotaViewModel
 import com.yunx.app.ui.viewmodel.GuangYaAccountViewModel
 import com.yunx.app.ui.viewmodel.GuangYaCloudViewModel
+import com.yunx.app.ui.viewmodel.PikPakAccountViewModel
+import com.yunx.app.ui.viewmodel.PikPakCloudViewModel
 import com.yunx.app.ui.viewmodel.ILanzouAccountViewModel
 import com.yunx.app.ui.viewmodel.ILanzouCloudViewModel
 import com.yunx.app.ui.viewmodel.LanzouAccountViewModel
@@ -229,6 +235,7 @@ fun MainScreen(
     var showPan123Login by rememberSaveable { mutableStateOf(false) }
     var showPan115Login by rememberSaveable { mutableStateOf(false) }
     var showGuangYaLogin by rememberSaveable { mutableStateOf(false) }
+    var showPikPakLogin by rememberSaveable { mutableStateOf(false) }
     var showILanzouLogin by rememberSaveable { mutableStateOf(false) }
     var showLanzouLogin by rememberSaveable { mutableStateOf(false) }
     var showAbout by rememberSaveable { mutableStateOf(false) }
@@ -265,6 +272,7 @@ fun MainScreen(
     val pan123Api = remember { Pan123Api() }
     val pan115Api = remember { Pan115Api() }
     val guangyaApi = remember { GuangYaApi() }
+    val pikpakApi = remember { PikPakApi() }
     val ilanzouApi = remember { ILanzouApi() }
     val lanzouApi = remember { LanzouApi() }
     val db = remember { AppDatabase.get() }
@@ -310,6 +318,9 @@ fun MainScreen(
     val guangyaRepository = remember {
         GuangYaAccountRepository(db.guangyaAccountDao(), guangyaApi)
     }
+    val pikpakRepository = remember {
+        PikPakAccountRepository(db.pikpakAccountDao(), pikpakApi)
+    }
     val ilanzouRepository = remember {
         ILanzouAccountRepository(db.ilanzouAccountDao(), ilanzouApi)
     }
@@ -319,6 +330,8 @@ fun MainScreen(
     // 光鸭业务 API 的 did 头需要同步取设备标识：注入账号仓库缓存的 deviceId
     // （getAccount 是挂起函数，仓库另有非挂起 cachedDeviceId() 供这里同步取用）
     guangyaApi.deviceIdProvider = { guangyaRepository.cachedDeviceId() }
+    pikpakApi.deviceIdProvider = { pikpakRepository.cachedDeviceId() }
+    pikpakApi.refreshTokenProvider = { dev -> pikpakRepository.refreshForApi(dev) }
     val backupManager = remember {
         AuthBackupManager(
             db.quarkAccountDao(),
@@ -329,6 +342,7 @@ fun MainScreen(
             db.pan123AccountDao(),
             db.pan115AccountDao(),
             db.guangyaAccountDao(),
+            db.pikpakAccountDao(),
             db.ilanzouAccountDao(),
             db.lanzouAccountDao(),
             db.videoAccountDao()
@@ -426,6 +440,9 @@ fun MainScreen(
     val guangyaViewModel: GuangYaAccountViewModel = viewModel(
         factory = GuangYaAccountViewModel.Factory(guangyaRepository)
     )
+    val pikpakViewModel: PikPakAccountViewModel = viewModel(
+        factory = PikPakAccountViewModel.Factory(pikpakRepository)
+    )
     val ilanzouViewModel: ILanzouAccountViewModel = viewModel(
         factory = ILanzouAccountViewModel.Factory(ilanzouRepository)
     )
@@ -473,6 +490,7 @@ fun MainScreen(
                 DownloadPlatform.PAN123 -> { pan123ViewModel.beginAddAccount(); showPan123Login = true }
                 DownloadPlatform.PAN115 -> { pan115ViewModel.beginAddAccount(); showPan115Login = true }
                 DownloadPlatform.GUANGYA -> { guangyaViewModel.beginAddAccount(); showGuangYaLogin = true }
+                DownloadPlatform.PIKPAK -> { pikpakViewModel.beginAddAccount(); showPikPakLogin = true }
                 DownloadPlatform.ILANZOU -> { ilanzouViewModel.beginAddAccount(); showILanzouLogin = true }
                 DownloadPlatform.LANZOU -> { lanzouViewModel.beginAddAccount(); showLanzouLogin = true }
             }
@@ -552,6 +570,14 @@ fun MainScreen(
             guangyaViewModel.guangyaAccount.map { it != null }
         )
     )
+    val pikpakCloudViewModel: PikPakCloudViewModel = viewModel(
+        factory = PikPakCloudViewModel.Factory(
+            pikpakApi,
+            pikpakRepository,
+            downloadManager,
+            pikpakViewModel.pikpakAccount.map { it != null }
+        )
+    )
     val ilanzouCloudViewModel: ILanzouCloudViewModel = viewModel(
         factory = ILanzouCloudViewModel.Factory(
             ilanzouApi,
@@ -581,6 +607,7 @@ fun MainScreen(
             pan123Api, { pan123Repository.getAccount()?.accessToken },
             pan115Api, { pan115Repository.getAccount()?.cookie },
             guangyaApi, { guangyaRepository.getAccount() },
+            pikpakApi, { pikpakRepository.getAccount() },
             ilanzouApi, { ilanzouRepository.getAccount() }
         )
     )
@@ -620,6 +647,13 @@ fun MainScreen(
             tokenProvider = { guangyaRepository.ensureAccessToken() }
         )
     }
+    val pikpakResolveRepository = remember {
+        PikPakResolveRepository(
+            api = pikpakApi,
+            tokenProvider = { pikpakRepository.ensureAccessToken() },
+            deviceIdProvider = { pikpakRepository.cachedDeviceId() }
+        )
+    }
     val ilanzouResolveRepository = remember {
         ILanzouResolveRepository(ilanzouApi, ilanzouRepository)
     }
@@ -644,6 +678,8 @@ fun MainScreen(
             pan115ResolveRepository,
             guangyaRepository,
             guangyaResolveRepository,
+            pikpakRepository,
+            pikpakResolveRepository,
             ilanzouRepository,
             ilanzouResolveRepository,
             lanzouRepository,
@@ -674,6 +710,7 @@ fun MainScreen(
     val pan123Account by pan123ViewModel.pan123Account.collectAsState()
     val pan115Account by pan115ViewModel.pan115Account.collectAsState()
     val guangyaAccount by guangyaViewModel.guangyaAccount.collectAsState()
+    val pikpakAccount by pikpakViewModel.pikpakAccount.collectAsState()
     val ilanzouAccount by ilanzouViewModel.ilanzouAccount.collectAsState()
     val lanzouAccount by lanzouViewModel.lanzouAccount.collectAsState()
 
@@ -1023,6 +1060,7 @@ fun MainScreen(
                             pan123Account = pan123Account,
                             pan115Account = pan115Account,
                             guangyaAccount = guangyaAccount,
+                            pikpakAccount = pikpakAccount,
                             ilanzouAccount = ilanzouAccount,
                             lanzouAccount = lanzouAccount,
                             quarkCloudViewModel = quarkCloudViewModel,
@@ -1033,6 +1071,7 @@ fun MainScreen(
                             pan123CloudViewModel = pan123CloudViewModel,
                             pan115CloudViewModel = pan115CloudViewModel,
                             guangyaCloudViewModel = guangyaCloudViewModel,
+                            pikpakCloudViewModel = pikpakCloudViewModel,
                             ilanzouCloudViewModel = ilanzouCloudViewModel,
                             lanzouCloudViewModel = lanzouCloudViewModel,
                             driveQuotaViewModel = driveQuotaViewModel,
@@ -1064,6 +1103,8 @@ fun MainScreen(
                             onPan115Logout = { pan115ViewModel.logout() },
                             onGuangYaLogin = { showGuangYaLogin = true },
                             onGuangYaLogout = { guangyaViewModel.logout() },
+                            onPikPakLogin = { showPikPakLogin = true },
+                            onPikPakLogout = { pikpakViewModel.logout() },
                             onILanzouLogin = { showILanzouLogin = true },
                             onILanzouLogout = { ilanzouViewModel.logout() },
                             onLanzouLogin = { showLanzouLogin = true },
@@ -1306,6 +1347,14 @@ fun MainScreen(
                 viewModel = guangyaViewModel,
                 onBack = { guangyaViewModel.cancelAddAccount(); showGuangYaLogin = false },
                 onSaved = { showGuangYaLogin = false }
+            )
+        }
+
+        PageOverlay(visible = showPikPakLogin) {
+            PikPakLoginScreen(
+                viewModel = pikpakViewModel,
+                onBack = { pikpakViewModel.cancelAddAccount(); showPikPakLogin = false },
+                onSaved = { showPikPakLogin = false }
             )
         }
 

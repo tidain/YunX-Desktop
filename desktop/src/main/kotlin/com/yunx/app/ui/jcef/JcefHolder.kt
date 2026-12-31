@@ -83,6 +83,12 @@ object JcefHolder {
                     settings.cache_path = File(AppContext.cacheDir, "jcef/cache").absolutePath
                     settings.log_file = File(AppContext.filesDir, "jcef.log").absolutePath
                     settings.log_severity = org.cef.CefSettings.LogSeverity.LOGSEVERITY_WARNING
+                    // 同步应用全局代理到 Chromium（支持 socks5:// 与 http://）
+                    val proxyArg = com.yunx.app.data.network.HttpClients.currentProxyServerArg()
+                    if (!proxyArg.isNullOrBlank()) {
+                        builder.addJcefArgs("--proxy-server=$proxyArg")
+                        Log.i(TAG, "JCEF using proxy: $proxyArg")
+                    }
                     cefApp = builder.build()
                     browserReady = true
                     initFailure = null
